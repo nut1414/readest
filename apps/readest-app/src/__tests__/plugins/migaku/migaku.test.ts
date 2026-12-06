@@ -172,8 +172,10 @@ describe('updateWord', () => {
 
 describe('migaku transformer', () => {
   const source = '<p><ruby>漢<rt>かん</rt></ruby></p>';
+  const saved = useSettingsStore.getState().settings;
+  afterEach(() => useSettingsStore.setState({ settings: saved }));
   const run = (migaku: Partial<SystemSettings['migaku']>) => {
-    useSettingsStore.setState({ settings: { migaku } as SystemSettings });
+    useSettingsStore.setState({ settings: { ...saved, migaku } as SystemSettings });
     return migakuTransformer.transform({ content: source } as TransformContext);
   };
 
