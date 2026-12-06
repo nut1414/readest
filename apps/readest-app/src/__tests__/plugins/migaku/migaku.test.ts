@@ -11,6 +11,10 @@ import {
 import { markedRanges } from '@/plugins/migaku/marks';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
 import { updateWord } from '@/plugins/migaku/client';
+import { migakuTransformer } from '@/services/transformers/migaku';
+import { useSettingsStore } from '@/store/settingsStore';
+import type { SystemSettings } from '@/types/settings';
+import type { TransformContext } from '@/services/transformers/types';
 
 vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
 vi.mock('@/services/environment', async (importOriginal) => ({
@@ -163,5 +167,20 @@ describe('updateWord', () => {
     };
     await expect(updateWord(settings, word, { status: 'LEARNING' })).resolves.toEqual(word);
     expect(fetch).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('migaku transformer', () => {
+  const source = '<p><ruby>漢<rt>かん</rt></ruby></p>';
+  const run = (migaku: Partial<SystemSettings['migaku']>) => {
+    useSettingsStore.setState({ settings: { migaku } as SystemSettings });
+    return migakuTransformer.transform({ content: source } as TransformContext);
+  };
+
+  it('prepares ruby while Migaku is on, page marks or not, so marks can be turned on mid-chapter', async () => {
+    expect(await run({ enabled: true, showMarks: false })).toBe(
+      '<p><ruby><rb cfi-skip="">漢</rb><rt>かん</rt></ruby></p>',
+    );
+    expect(await run({ enabled: false })).toBe(source);
   });
 });

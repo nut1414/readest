@@ -25,11 +25,15 @@ require_clean() {
   fi
 }
 require_clean "${STAMPED[@]}"
+RESTORE=("${STAMPED[@]}")
+# Put them back however the script ends, a failed build included.
+trap 'git checkout -- "${RESTORE[@]}"' EXIT
 
 # The generated iOS files are gitignored; create them once, then put back the
 # committed project files that `ios init` rewrites.
 if [ ! -d "$APPLE/Sources" ]; then
   require_clean src-tauri/gen src-tauri/icons
+  RESTORE+=(src-tauri/gen src-tauri/icons)
   CI=true pnpm tauri ios init --ci
   pnpm tauri icon ../../data/icons/readest-book.png
   git checkout -- src-tauri/gen src-tauri/icons
@@ -76,8 +80,6 @@ pnpm build
 # Frontend is built above; skip the Sentry source map upload in beforeBuildCommand.
 CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"beforeBuildCommand":""}}'
 
-# The build stamps the version into committed project files; put them back.
-git checkout -- "${STAMPED[@]}"
 
 WORK=$(mktemp -d)
 mkdir "$WORK/Payload"
