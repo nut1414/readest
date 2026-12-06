@@ -3152,6 +3152,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
                 word={selection?.text as string}
                 lang={bookData.bookDoc?.metadata.language as string}
                 selection={dictionarySelection}
+                migakuRange={selection?.range}
                 capture={dictionaryCapture}
                 contextOnly={dictionaryContextOnly}
                 xrayOnly={dictionaryXRayOnly}
@@ -3169,6 +3170,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
               word={selection?.text as string}
               lang={bookData.bookDoc?.metadata.language as string}
               selection={dictionarySelection}
+              migakuRange={selection?.range}
               capture={dictionaryCapture}
               position={dictPopupPosition}
               trianglePosition={trianglePosition}

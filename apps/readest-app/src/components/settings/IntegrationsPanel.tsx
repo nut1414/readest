@@ -23,6 +23,7 @@ import {
   RiBookShelfLine,
   RiAlertLine,
   RiInformationLine,
+  RiTranslate2,
 } from 'react-icons/ri';
 import { useAppRouter } from '@/hooks/useAppRouter';
 import { useEnv } from '@/context/EnvContext';
@@ -55,6 +56,7 @@ import GrimmoryForm from './integrations/GrimmoryForm';
 import KOSyncForm from './integrations/KOSyncForm';
 import ReadwiseForm from './integrations/ReadwiseForm';
 import HardcoverForm from './integrations/HardcoverForm';
+import MigakuForm from './integrations/MigakuForm';
 import PageboundForm from './integrations/PageboundForm';
 import NotionForm from './integrations/NotionForm';
 import ObsidianForm from './integrations/ObsidianForm';
@@ -99,6 +101,7 @@ type SubPage =
   | 'readest-cloud'
   | 'readwise'
   | 'hardcover'
+  | 'migaku'
   | 'pagebound'
   | 'notion'
   | 'obsidian'
@@ -243,6 +246,7 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'icloud' ||
       requestedSubPage === 'readwise' ||
       requestedSubPage === 'hardcover' ||
+      requestedSubPage === 'migaku' ||
       requestedSubPage === 'pagebound' ||
       requestedSubPage === 'notion' ||
       requestedSubPage === 'opds' ||
@@ -480,6 +484,12 @@ const IntegrationsPanel: React.FC = () => {
         <HardcoverForm onBack={() => setSubPage(null)} />
       </div>
     );
+  if (subPage === 'migaku')
+    return (
+      <div className='my-4 w-full'>
+        <MigakuForm onBack={() => setSubPage(null)} />
+      </div>
+    );
   if (subPage === 'pagebound')
     return (
       <div className='my-4 w-full'>
@@ -552,6 +562,8 @@ const IntegrationsPanel: React.FC = () => {
 
   const readwiseStatus = settings.readwise?.enabled ? _('Connected') : _('Not connected');
   const hardcoverStatus = settings.hardcover?.enabled ? _('Connected') : _('Not connected');
+  const migakuStatus =
+    settings.migaku?.enabled && settings.migaku.url && settings.migaku.token ? _('On') : _('Off');
   const pageboundStatus =
     settings.pagebound?.enabled && settings.pagebound.refreshToken
       ? _('Connected')
@@ -766,6 +778,20 @@ const IntegrationsPanel: React.FC = () => {
                 onClick={() => setSubPage('obsidian')}
               />
             )}
+          </div>
+        </div>
+      </div>
+
+      <div className='w-full' data-setting-id='settings.integrations.migaku'>
+        <SectionTitle className='mb-2'>{_('Language Learning')}</SectionTitle>
+        <div className='card eink-bordered border-base-200 bg-base-100 overflow-hidden border'>
+          <div className='divide-base-200 divide-y'>
+            <IntegrationRow
+              icon={RiTranslate2}
+              title={_('Migaku')}
+              status={migakuStatus}
+              onClick={() => setSubPage('migaku')}
+            />
           </div>
         </div>
       </div>

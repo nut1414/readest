@@ -12,11 +12,14 @@ import {
   type VocabularyCapture,
 } from './DictionaryResultsView';
 import type { DictionarySelectionContext } from '@/services/dictionaries/types';
+import MigakuWordBar from './MigakuWordBar';
 
 interface DictionarySheetProps {
   word: string;
   lang?: string;
   selection?: DictionarySelectionContext;
+  /** The looked-up text in the book, for the Migaku status bar. */
+  migakuRange?: Range;
   /** Save this lookup to the vocabulary builder and show the Learning / Mastered chips. */
   capture?: VocabularyCapture;
   /** Ask the AI context dictionary alone (the Context Dictionary tool, #7497). */
@@ -33,6 +36,7 @@ const DictionarySheet: React.FC<DictionarySheetProps> = ({
   word,
   lang,
   selection,
+  migakuRange,
   capture,
   contextOnly,
   xrayOnly,
@@ -70,6 +74,8 @@ const DictionarySheet: React.FC<DictionarySheetProps> = ({
       contentClassName='px-0! mt-0! select-text'
       onClose={onDismiss}
     >
+      {/* Links in a definition look up other words; the bar edits the selection only. */}
+      {!state.canGoBack && <MigakuWordBar word={word} range={migakuRange} />}
       <DictionaryResultsBody {...state} />
     </Dialog>
   );

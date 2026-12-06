@@ -1,0 +1,91 @@
+#!/usr/bin/env bash
+# Builds an unsigned Readest IPA for sideloading (Sideloadly, AltStore, ...).
+# The sideloading tool signs it with your own Apple ID.
+#
+# Needs Xcode, Rust with the aarch64-apple-ios target, xcodegen and cocoapods
+# (brew install xcodegen cocoapods). Run from apps/readest-app.
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+VERSION=$(node -p "require('./package.json').version")
+APPLE=src-tauri/gen/apple
+OUT=../../dist/Readest-Migaku-$VERSION-unsigned.ipa
+
+rustup target add aarch64-apple-ios >/dev/null
+
+[ -d public/vendor/pdfjs ] || pnpm setup-vendors
+
+# Committed files this script rewrites and then restores with git; refuse to
+# run over uncommitted edits to them.
+STAMPED=("$APPLE/Readest.xcodeproj/project.pbxproj" "$APPLE/ShareExtension/Info.plist")
+require_clean() {
+  if [ -n "$(git status --porcelain -- "$@")" ]; then
+    echo "Uncommitted changes in $* would be overwritten; commit or stash them first." >&2
+    exit 1
+  fi
+}
+require_clean "${STAMPED[@]}"
+RESTORE=("${STAMPED[@]}")
+# Put them back however the script ends, a failed build included.
+trap 'git checkout -- "${RESTORE[@]}"' EXIT
+
+# The generated iOS files are gitignored; create them once, then put back the
+# committed project files that `ios init` rewrites.
+if [ ! -d "$APPLE/Sources" ]; then
+  require_clean src-tauri/gen src-tauri/icons
+  RESTORE+=(src-tauri/gen src-tauri/icons)
+  CI=true pnpm tauri ios init --ci
+  pnpm tauri icon ../../data/icons/readest-book.png
+  git checkout -- src-tauri/gen src-tauri/icons
+fi
+
+# The committed project.yml reads a hand-kept Info.plist that `ios init` does
+# not write; Tauri merges src-tauri/Info-ios.plist into it at build time.
+if [ ! -f "$APPLE/Readest_iOS/Info.plist" ]; then
+  cat > "$APPLE/Readest_iOS/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key><string>\$(DEVELOPMENT_LANGUAGE)</string>
+	<key>CFBundleExecutable</key><string>\$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key><string>\$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleName</key><string>\$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key><string>\$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
+	<key>CFBundleShortVersionString</key><string>$VERSION</string>
+	<key>CFBundleVersion</key><string>$VERSION</string>
+	<key>LSRequiresIPhoneOS</key><true/>
+	<key>UILaunchStoryboardName</key><string>LaunchScreen</string>
+	<key>UIRequiredDeviceCapabilities</key><array><string>arm64</string><string>metal</string></array>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+	<key>UISupportedInterfaceOrientations~ipad</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+		<string>UIInterfaceOrientationPortraitUpsideDown</string>
+		<string>UIInterfaceOrientationLandscapeLeft</string>
+		<string>UIInterfaceOrientationLandscapeRight</string>
+	</array>
+</dict>
+</plist>
+EOF
+fi
+
+pnpm build
+# Frontend is built above; skip the Sentry source map upload in beforeBuildCommand.
+CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"beforeBuildCommand":""}}'
+
+
+WORK=$(mktemp -d)
+mkdir "$WORK/Payload"
+cp -R "$APPLE/build/Readest_iOS.xcarchive/Products/Applications/Readest.app" "$WORK/Payload/"
+(cd "$WORK" && zip -qry app.ipa Payload)
+mkdir -p "$(dirname "$OUT")"
+mv "$WORK/app.ipa" "$OUT"
+rm -rf "$WORK"
+echo "Unsigned IPA: $(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")"
