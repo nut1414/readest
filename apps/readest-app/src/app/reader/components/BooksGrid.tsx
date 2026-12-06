@@ -48,6 +48,7 @@ import HintInfo from './HintInfo';
 import ReadingRuler from './ReadingRuler';
 import DoubleBorder from './DoubleBorder';
 import ReadingStatsTracker from './ReadingStatsTracker';
+import MigakuMarksLayer from './MigakuMarksLayer';
 
 interface BooksGridProps {
   bookKeys: string[];
@@ -366,6 +367,7 @@ const BookCellInner: React.FC<BookCellProps> = ({
         gridInsets={chromeGridInsets}
       />
       <ReadingStatsTracker bookKey={bookKey} />
+      <MigakuMarksLayer bookKey={bookKey} />
     </div>
   );
 };

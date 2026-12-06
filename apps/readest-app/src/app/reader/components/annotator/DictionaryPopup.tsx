@@ -14,11 +14,14 @@ import {
   type VocabularyCapture,
 } from './DictionaryResultsView';
 import type { DictionarySelectionContext } from '@/services/dictionaries/types';
+import MigakuWordBar from './MigakuWordBar';
 
 interface DictionaryPopupProps {
   word: string;
   lang?: string;
   selection?: DictionarySelectionContext;
+  /** The looked-up text in the book, for the Migaku status bar. */
+  migakuRange?: Range;
   /** Save this lookup to the vocabulary builder and show the Learning / Mastered chips. */
   capture?: VocabularyCapture;
   /** Ask the AI context dictionary alone (the Context Dictionary tool, #7497). */
@@ -137,6 +140,7 @@ const DictionaryPopup: React.FC<DictionaryPopupProps> = ({
   word,
   lang,
   selection,
+  migakuRange,
   capture,
   contextOnly,
   xrayOnly,
@@ -178,6 +182,7 @@ const DictionaryPopup: React.FC<DictionaryPopupProps> = ({
           vocabularyLang={state.vocabularyLang}
           manualVocabularyOccurrence={state.manualVocabularyOccurrence}
         />
+        <MigakuWordBar word={word} range={migakuRange} />
         {/* pb-5 ends the body's scrollbar above the resize grip and its hit
             area, which would otherwise cover its down arrow. */}
         <div className='min-h-0 flex-1 pb-5'>

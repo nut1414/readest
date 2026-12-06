@@ -22,6 +22,8 @@ export default defineConfig({
       // WebKit doesn't anchor the strip to sections that grew before (#8284)
       'src/__tests__/app/reader/wordlens-scrolled-position.browser.test.ts',
       'src/__tests__/app/reader/translation-scrolled-position.browser.test.ts',
+      // Migaku marks use the CSS Custom Highlight API inside the section iframe
+      'src/__tests__/plugins/migaku/marks.browser.test.ts',
     ],
     browser: { ...base.test?.browser, instances: [{ browser: 'webkit' }] },
   },

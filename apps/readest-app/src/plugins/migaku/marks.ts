@@ -1,0 +1,240 @@
+import type { MigakuSettings } from '@/types/settings';
+import { analyzeText, getMigakuSettings, isMigakuReady } from './client';
+import {
+  byteOffsetsToUtf16,
+  packTexts,
+  splitSpans,
+  TRACKED_FLAG,
+  WordState,
+  type Span,
+} from './protocol';
+import { chunksOf, collectSegments, rangesFor, wrapRubyBases, type SegmentChunk } from './text';
+
+/**
+ * Draws Migaku word status on the visible section with the CSS Custom
+ * Highlight API, so the book's DOM, layout and selection stay untouched.
+ *
+ * Text is analyzed per block (paragraph) and cached by its text, which keeps
+ * marks across page turns and relayouts. Each refresh asks for the blocks on
+ * screen first, then a lookahead of the blocks that follow.
+ */
+
+const HIGHLIGHTS = ['migaku-unknown', 'migaku-learning', 'migaku-tracked'] as const;
+const STYLE_ID = 'readest-migaku-marks';
+const LOOKAHEAD_BYTES = 8192;
+const CACHE_TTL_MS = 10 * 60_000;
+const CACHE_LIMIT = 4000;
+
+interface CacheEntry {
+  spans: Span[];
+  at: number;
+}
+
+interface DocState {
+  chunks: SegmentChunk[] | null;
+  observer: MutationObserver;
+}
+
+type HighlightWindow = Window & {
+  Highlight?: new (...ranges: Range[]) => unknown;
+  CSS?: { highlights?: Map<string, unknown> };
+};
+
+export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
+  const unknown = eink ? 'currentColor' : '#3b82f6';
+  const learning = eink ? 'currentColor' : '#f59e0b';
+  const tint = eink ? 'rgba(0,0,0,0.12)' : 'rgba(168,85,247,0.18)';
+  // Vertical text keeps its right side for furigana; marks go on the left.
+  const root = ':root { text-underline-position: left; }';
+  if (settings.markStyle === 'highlight' && !eink) {
+    return `${root}
+::highlight(migaku-unknown) { background-color: rgba(59,130,246,0.25); }
+::highlight(migaku-learning) { background-color: rgba(245,158,11,0.3); }
+::highlight(migaku-tracked) { text-decoration: underline solid #a855f7 2px; }`;
+  }
+  return `${root}
+::highlight(migaku-unknown) { text-decoration: underline dotted ${unknown} 2px; text-underline-offset: 0.2em; }
+::highlight(migaku-learning) { text-decoration: underline double ${learning} 1px; text-underline-offset: 0.2em; }
+::highlight(migaku-tracked) { background-color: ${tint}; }`;
+};
+
+/** UTF-16 ranges in `text` of the marked spans, grouped by highlight name. */
+export const markedRanges = (text: string, spans: readonly Span[]) => {
+  const marked = spans.filter(([, , flags]) => flags % 8 <= WordState.Learning);
+  const offsets = byteOffsetsToUtf16(
+    text,
+    marked.flatMap(([start, length]) => [start, start + length]),
+  );
+  return marked.map(([, , flags], i) => ({
+    start: offsets[2 * i]!,
+    end: offsets[2 * i + 1]!,
+    names: [
+      flags % 8 === WordState.Unknown ? 'migaku-unknown' : 'migaku-learning',
+      ...(flags & TRACKED_FLAG ? ['migaku-tracked'] : []),
+    ],
+  }));
+};
+
+export class MigakuMarks {
+  private cache = new Map<string, CacheEntry>();
+  private inflight = new Set<string>();
+  private queue: ReturnType<typeof packTexts> = [];
+  private pumping = false;
+  private docs = new WeakMap<Document, DocState>();
+  private painted = new Set<Document>();
+  private reportedError = '';
+  private disposed = false;
+
+  constructor(
+    private readonly getRange: () => Range | null | undefined,
+    private readonly isEink: () => boolean,
+    private readonly onError: (message: string) => void,
+  ) {}
+
+  /** Paints what is cached for the visible section and fetches what is missing. */
+  refresh() {
+    if (this.disposed) return;
+    const settings = getMigakuSettings();
+    const range = this.getRange();
+    const doc = range?.startContainer.ownerDocument;
+    if (!isMigakuReady(settings) || !settings.showMarks) {
+      this.clear();
+      return;
+    }
+    if (!range || !doc?.body) return;
+    const chunks = this.chunksFor(doc, settings);
+    const now = Date.now();
+    const stale = (chunk: SegmentChunk) => {
+      const entry = this.cache.get(chunk.text);
+      return (!entry || now - entry.at > CACHE_TTL_MS) && !this.inflight.has(chunk.text);
+    };
+
+    let first = -1;
+    let last = -1;
+    chunks.forEach((chunk, i) => {
+      if (range.intersectsNode(chunk.segment.block)) {
+        if (first < 0) first = i;
+        last = i;
+      }
+    });
+    if (first < 0) return;
+    const visible = chunks.slice(first, last + 1);
+    const ahead: SegmentChunk[] = [];
+    let bytes = 0;
+    for (const chunk of chunks.slice(last + 1)) {
+      if (bytes > LOOKAHEAD_BYTES) break;
+      ahead.push(chunk);
+      bytes += chunk.text.length * 3;
+    }
+    const unique = (list: SegmentChunk[]) => [...new Set(list.filter(stale).map((c) => c.text))];
+    this.queue = [...packTexts(unique(visible)), ...packTexts(unique(ahead))];
+    this.paint(doc);
+    void this.pump();
+  }
+
+  /** Drops cached status, e.g. after a word's status changed, and fetches again. */
+  invalidate() {
+    this.cache.clear();
+    this.refresh();
+  }
+
+  dispose() {
+    this.disposed = true;
+    this.queue = [];
+    this.clear();
+  }
+
+  private chunksFor(doc: Document, settings: MigakuSettings): SegmentChunk[] {
+    let state = this.docs.get(doc);
+    if (!state) {
+      const observer = new MutationObserver(() => {
+        const current = this.docs.get(doc);
+        if (current) current.chunks = null;
+      });
+      observer.observe(doc.body, { childList: true, subtree: true, characterData: true });
+      state = { chunks: null, observer };
+      this.docs.set(doc, state);
+    }
+    let style = doc.getElementById(STYLE_ID);
+    if (!style) {
+      style = doc.createElement('style');
+      style.id = STYLE_ID;
+      (doc.head ?? doc.documentElement).append(style);
+    }
+    const css = marksStyle(settings, this.isEink());
+    if (style.textContent !== css) style.textContent = css;
+    if (!state.chunks) {
+      wrapRubyBases(doc.body);
+      state.chunks = collectSegments(doc.body).flatMap(chunksOf);
+    }
+    return state.chunks;
+  }
+
+  private async pump() {
+    if (this.pumping) return;
+    this.pumping = true;
+    try {
+      while (this.queue.length && !this.disposed) {
+        const batch = this.queue.shift()!;
+        const texts = batch.parts.map((p) => p.text);
+        texts.forEach((t) => this.inflight.add(t));
+        try {
+          const spans = await analyzeText(getMigakuSettings(), batch.body);
+          const at = Date.now();
+          for (const [text, own] of splitSpans(spans, batch.parts)) {
+            this.cache.delete(text);
+            this.cache.set(text, { spans: own, at });
+          }
+          // Map order is insertion order: drop the oldest entries past the cap.
+          for (const key of this.cache.keys()) {
+            if (this.cache.size <= CACHE_LIMIT) break;
+            this.cache.delete(key);
+          }
+          this.reportedError = '';
+        } catch (error) {
+          this.queue = [];
+          const message = error instanceof Error ? error.message : String(error);
+          if (message !== this.reportedError) {
+            this.reportedError = message;
+            this.onError(message);
+          }
+        } finally {
+          texts.forEach((t) => this.inflight.delete(t));
+        }
+        const doc = this.getRange()?.startContainer.ownerDocument;
+        if (doc && !this.disposed) this.paint(doc);
+      }
+    } finally {
+      this.pumping = false;
+    }
+  }
+
+  private paint(doc: Document) {
+    const win = doc.defaultView as HighlightWindow | null;
+    const registry = win?.CSS?.highlights;
+    const state = this.docs.get(doc);
+    if (!win?.Highlight || !registry || !state) return;
+    const chunks = this.chunksFor(doc, getMigakuSettings());
+    const groups = new Map<string, Range[]>(HIGHLIGHTS.map((name) => [name, []]));
+    for (const chunk of chunks) {
+      const entry = this.cache.get(chunk.text);
+      if (!entry) continue;
+      for (const mark of markedRanges(chunk.text, entry.spans)) {
+        const ranges = rangesFor(chunk.segment, chunk.start + mark.start, chunk.start + mark.end);
+        mark.names.forEach((name) => groups.get(name)!.push(...ranges));
+      }
+    }
+    for (const [name, ranges] of groups) registry.set(name, new win.Highlight(...ranges));
+    // Unloaded sections lose their window; let them go.
+    for (const old of this.painted) if (!old.defaultView) this.painted.delete(old);
+    this.painted.add(doc);
+  }
+
+  private clear() {
+    for (const doc of this.painted) {
+      const registry = (doc.defaultView as HighlightWindow | null)?.CSS?.highlights;
+      HIGHLIGHTS.forEach((name) => registry?.delete(name));
+    }
+    this.painted.clear();
+  }
+}

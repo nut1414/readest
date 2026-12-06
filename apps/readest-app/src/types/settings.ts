@@ -211,6 +211,22 @@ export interface ReadwiseSettings {
   baseUrl?: string;
 }
 
+/** Migaku word progress through a self-hosted Migaku proxy (src/plugins/migaku). */
+export interface MigakuSettings {
+  enabled: boolean;
+  /** Proxy base URL without a trailing slash, e.g. `https://migaku.example.lan`. */
+  url: string;
+  /** Reader token printed by `migaku-proxy token`. */
+  token: string;
+  /** Migaku language code, e.g. `ja`. */
+  language: string;
+  /** Draw word marks on the page; off keeps only the dictionary popup controls. */
+  showMarks: boolean;
+  /** `underline` draws dotted/double lines, `highlight` tints the word. */
+  markStyle: 'underline' | 'highlight';
+  allowSelfSignedCert?: boolean;
+}
+
 export interface HardcoverSettings {
   enabled: boolean;
   /** Pasted API token; empty when signed in with OAuth. */
@@ -686,6 +702,8 @@ export interface SystemSettings {
   grimmory: GrimmorySettings;
   readwise: ReadwiseSettings;
   hardcover: HardcoverSettings;
+  /** Optional: absent until the Migaku integration is first configured. */
+  migaku?: MigakuSettings;
   pagebound: PageboundSettings;
   notion: NotionSettings;
   obsidian: ObsidianSettings;

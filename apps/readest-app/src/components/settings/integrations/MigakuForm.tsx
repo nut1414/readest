@@ -1,0 +1,191 @@
+import clsx from 'clsx';
+import React, { useState } from 'react';
+import { useEnv } from '@/context/EnvContext';
+import { useTranslation } from '@/hooks/useTranslation';
+import { useSettingsStore } from '@/store/settingsStore';
+import { eventDispatcher } from '@/utils/event';
+import type { MigakuSettings } from '@/types/settings';
+import { DEFAULT_MIGAKU_SETTINGS, testConnection } from '@/plugins/migaku/client';
+import SubPageHeader from '../SubPageHeader';
+import { BoxedList, SectionTitle, SettingsSwitchRow } from '../primitives';
+import SelfSignedCertSwitch from './SelfSignedCertSwitch';
+
+interface MigakuFormProps {
+  onBack: () => void;
+}
+
+const inputClass = 'input eink-bordered h-11 w-full text-sm focus:outline-hidden';
+
+/**
+ * Migaku word progress through a self-hosted Migaku proxy
+ * (https://github.com/nut1414/migaku-proxy): word marks on the page and status
+ * buttons in the dictionary popup.
+ */
+const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
+  const _ = useTranslation();
+  const { envConfig } = useEnv();
+  const { settings, setSettings, saveSettings } = useSettingsStore();
+  const migaku: MigakuSettings = { ...DEFAULT_MIGAKU_SETTINGS, ...settings.migaku };
+  const [url, setUrl] = useState(migaku.url);
+  const [token, setToken] = useState(migaku.token);
+  const [language, setLanguage] = useState(migaku.language);
+  const [testing, setTesting] = useState(false);
+
+  const save = async (patch: Partial<MigakuSettings>) => {
+    const next = { ...settings, migaku: { ...migaku, ...patch } };
+    setSettings(next);
+    await saveSettings(envConfig, next);
+  };
+
+  const connection = () => {
+    const cleanUrl = url.trim().replace(/\/+$/u, '');
+    const cleanToken = token.trim();
+    const cleanLanguage = language.trim().toLowerCase();
+    if (
+      !/^https?:\/\/[^/\s@?#]+[^\s@?#]*$/u.test(cleanUrl) ||
+      !cleanToken ||
+      /\s/u.test(cleanToken) ||
+      !/^[a-z]{2,3}$/u.test(cleanLanguage)
+    ) {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: _('Enter a proxy URL, reader token, and two- or three-letter language code.'),
+      });
+      return null;
+    }
+    return { url: cleanUrl, token: cleanToken, language: cleanLanguage };
+  };
+
+  const handleSave = async () => {
+    const values = connection();
+    if (!values) return;
+    await save({ ...values, enabled: true });
+    eventDispatcher.dispatch('toast', { type: 'info', message: _('Migaku settings saved') });
+  };
+
+  const handleTest = async () => {
+    const values = connection();
+    if (!values) return;
+    setTesting(true);
+    try {
+      await testConnection({ ...migaku, ...values });
+      eventDispatcher.dispatch('toast', { type: 'info', message: _('Connected to Migaku proxy') });
+    } catch (error) {
+      eventDispatcher.dispatch('toast', {
+        type: 'error',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <div className='w-full'>
+      <SubPageHeader
+        parentLabel={_('Integrations')}
+        currentLabel={_('Migaku')}
+        description={_(
+          'Show Migaku word status on the page and change it from the dictionary popup, through your Migaku proxy.',
+        )}
+        onBack={onBack}
+      />
+      <div className='space-y-5'>
+        <BoxedList>
+          <SettingsSwitchRow
+            label={_('Enable Migaku')}
+            checked={migaku.enabled}
+            onChange={() => save({ enabled: !migaku.enabled })}
+          />
+          <SettingsSwitchRow
+            label={_('Show Page Marks')}
+            checked={migaku.showMarks}
+            onChange={() => save({ showMarks: !migaku.showMarks })}
+          />
+          <SettingsSwitchRow
+            label={_('Highlight Instead of Underline')}
+            checked={migaku.markStyle === 'highlight'}
+            onChange={() =>
+              save({ markStyle: migaku.markStyle === 'highlight' ? 'underline' : 'highlight' })
+            }
+          />
+        </BoxedList>
+
+        <form
+          className='space-y-4'
+          onSubmit={(e) => {
+            e.preventDefault();
+            void handleSave();
+          }}
+        >
+          <div className='space-y-1.5'>
+            <SectionTitle as='label' htmlFor='migaku-url' className='block'>
+              {_('Proxy URL')}
+            </SectionTitle>
+            <input
+              id='migaku-url'
+              type='url'
+              placeholder='https://migaku-proxy.local'
+              className={inputClass}
+              spellCheck='false'
+              autoCapitalize='off'
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+            />
+          </div>
+          <div className='space-y-1.5'>
+            <SectionTitle as='label' htmlFor='migaku-token' className='block'>
+              {_('Reader Token')}
+            </SectionTitle>
+            <input
+              id='migaku-token'
+              type='password'
+              className={inputClass}
+              autoComplete='off'
+              value={token}
+              onChange={(e) => setToken(e.target.value)}
+            />
+          </div>
+          <div className='space-y-1.5'>
+            <SectionTitle as='label' htmlFor='migaku-language' className='block'>
+              {_('Language Code')}
+            </SectionTitle>
+            <input
+              id='migaku-language'
+              type='text'
+              placeholder='ja'
+              className={inputClass}
+              spellCheck='false'
+              autoCapitalize='off'
+              value={language}
+              onChange={(e) => setLanguage(e.target.value)}
+            />
+          </div>
+          <div className='flex justify-end gap-2'>
+            <button
+              type='button'
+              disabled={testing}
+              onClick={handleTest}
+              className={clsx('btn btn-ghost eink-bordered h-10 min-h-10 rounded-lg px-4 text-sm')}
+            >
+              {_('Test Connection')}
+            </button>
+            <button
+              type='submit'
+              className='btn btn-contrast h-10 min-h-10 rounded-lg px-5 text-sm font-medium'
+            >
+              {_('Save')}
+            </button>
+          </div>
+        </form>
+
+        <SelfSignedCertSwitch
+          checked={migaku.allowSelfSignedCert === true}
+          onChange={() => save({ allowSelfSignedCert: migaku.allowSelfSignedCert !== true })}
+        />
+      </div>
+    </div>
+  );
+};
+
+export default MigakuForm;
