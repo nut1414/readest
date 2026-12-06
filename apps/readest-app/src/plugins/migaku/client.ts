@@ -38,7 +38,8 @@ export class MigakuError extends Error {
   }
 }
 
-// The proxy answers 503 while its browser worker is busy; read-only calls retry.
+// The proxy answers 503, before doing any work, while its browser worker is
+// busy; every call retries then. Setting a status or tracked flag is idempotent.
 const RETRY_DELAYS = [400, 800, 1600];
 const TIMEOUT_MS = 15_000;
 
@@ -46,19 +47,18 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const request = async (
   settings: MigakuSettings,
-  method: 'GET' | 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH',
   path: string,
   body: string,
   contentType: string,
-  retry: boolean,
 ): Promise<string> => {
   const fetch = isTauriAppPlatform() ? tauriFetch : window.fetch.bind(window);
   for (let attempt = 0; ; attempt++) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
-    let response: Response;
+    let status: number;
     try {
-      response = await tlsFetch(
+      const response = await tlsFetch(
         fetch,
         settings.url + path,
         {
@@ -72,6 +72,11 @@ const request = async (
         },
         isTauriAppPlatform() && settings.allowSelfSignedCert === true,
       );
+      // Read every body, errors too, so the connection is released; the
+      // timeout covers the read.
+      const text = await response.text();
+      if (response.ok) return text;
+      status = response.status;
     } catch (error) {
       throw new MigakuError(
         controller.signal.aborted
@@ -81,13 +86,12 @@ const request = async (
     } finally {
       clearTimeout(timer);
     }
-    if (response.ok) return response.text();
     const delay = RETRY_DELAYS[attempt];
-    if (retry && response.status === 503 && delay !== undefined) {
+    if (status === 503 && delay !== undefined) {
       await sleep(delay);
       continue;
     }
-    throw new MigakuError(`Migaku proxy returned HTTP ${response.status}`, response.status);
+    throw new MigakuError(`Migaku proxy returned HTTP ${status}`, status);
   }
 };
 
@@ -101,7 +105,6 @@ export const analyzeText = async (settings: MigakuSettings, text: string): Promi
     `/v1/pages/analyze?${languageQuery(settings)}`,
     text,
     'text/plain; charset=utf-8',
-    true,
   );
   const spans = parseSpans(body, utf8Length(text));
   if (!spans) throw new MigakuError('Invalid Migaku page response');
@@ -121,7 +124,6 @@ export const resolveWord = async (
     `/v1/pages/resolve?${languageQuery(settings)}&at=${at}&length=${length}`,
     text,
     'text/plain; charset=utf-8',
-    true,
   );
   const words = (JSON.parse(body) as { words?: unknown }).words;
   return Array.isArray(words) ? words.filter(isMigakuWord) : [];
@@ -139,7 +141,6 @@ export const updateWord = async (
     '/v1/word',
     JSON.stringify({ language, term, secondary, partOfSpeech, ...change }),
     'application/json',
-    false,
   );
   const saved = (JSON.parse(body) as { word?: unknown }).word;
   if (!isMigakuWord(saved)) throw new MigakuError('Could not verify the updated Migaku status');

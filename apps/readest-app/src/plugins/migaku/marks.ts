@@ -5,10 +5,11 @@ import {
   packTexts,
   splitSpans,
   TRACKED_FLAG,
+  utf8Length,
   WordState,
   type Span,
 } from './protocol';
-import { chunksOf, collectSegments, rangesFor, wrapRubyBases, type SegmentChunk } from './text';
+import { chunksOf, collectSegments, rangesFor, type SegmentChunk } from './text';
 
 /**
  * Draws Migaku word status on the visible section with the CSS Custom
@@ -80,10 +81,12 @@ export class MigakuMarks {
   private inflight = new Set<string>();
   private queue: ReturnType<typeof packTexts> = [];
   private pumping = false;
-  private docs = new WeakMap<Document, DocState>();
+  private docs = new Map<Document, DocState>();
   private painted = new Set<Document>();
   private reportedError = '';
   private disposed = false;
+  // Bumped on invalidate, so answers to requests sent before it are dropped.
+  private generation = 0;
 
   constructor(
     private readonly getRange: () => Range | null | undefined,
@@ -122,9 +125,9 @@ export class MigakuMarks {
     const ahead: SegmentChunk[] = [];
     let bytes = 0;
     for (const chunk of chunks.slice(last + 1)) {
+      bytes += utf8Length(chunk.text);
       if (bytes > LOOKAHEAD_BYTES) break;
       ahead.push(chunk);
-      bytes += chunk.text.length * 3;
     }
     const unique = (list: SegmentChunk[]) => [...new Set(list.filter(stale).map((c) => c.text))];
     this.queue = [...packTexts(unique(visible)), ...packTexts(unique(ahead))];
@@ -134,7 +137,9 @@ export class MigakuMarks {
 
   /** Drops cached status, e.g. after a word's status changed, and fetches again. */
   invalidate() {
+    this.generation++;
     this.cache.clear();
+    this.inflight.clear();
     this.refresh();
   }
 
@@ -142,9 +147,20 @@ export class MigakuMarks {
     this.disposed = true;
     this.queue = [];
     this.clear();
+    for (const [doc, state] of this.docs) {
+      state.observer.disconnect();
+      doc.getElementById(STYLE_ID)?.remove();
+    }
+    this.docs.clear();
   }
 
   private chunksFor(doc: Document, settings: MigakuSettings): SegmentChunk[] {
+    // Unloaded sections lose their window; let them go.
+    for (const [old, oldState] of this.docs) {
+      if (old.defaultView) continue;
+      oldState.observer.disconnect();
+      this.docs.delete(old);
+    }
     let state = this.docs.get(doc);
     if (!state) {
       const observer = new MutationObserver(() => {
@@ -164,7 +180,6 @@ export class MigakuMarks {
     const css = marksStyle(settings, this.isEink());
     if (style.textContent !== css) style.textContent = css;
     if (!state.chunks) {
-      wrapRubyBases(doc.body);
       state.chunks = collectSegments(doc.body).flatMap(chunksOf);
     }
     return state.chunks;
@@ -177,9 +192,11 @@ export class MigakuMarks {
       while (this.queue.length && !this.disposed) {
         const batch = this.queue.shift()!;
         const texts = batch.parts.map((p) => p.text);
+        const generation = this.generation;
         texts.forEach((t) => this.inflight.add(t));
         try {
           const spans = await analyzeText(getMigakuSettings(), batch.body);
+          if (generation !== this.generation) continue;
           const at = Date.now();
           for (const [text, own] of splitSpans(spans, batch.parts)) {
             this.cache.delete(text);
@@ -192,6 +209,7 @@ export class MigakuMarks {
           }
           this.reportedError = '';
         } catch (error) {
+          if (generation !== this.generation) continue;
           this.queue = [];
           const message = error instanceof Error ? error.message : String(error);
           if (message !== this.reportedError) {
@@ -199,7 +217,7 @@ export class MigakuMarks {
             this.onError(message);
           }
         } finally {
-          texts.forEach((t) => this.inflight.delete(t));
+          if (generation === this.generation) texts.forEach((t) => this.inflight.delete(t));
         }
         const doc = this.getRange()?.startContainer.ownerDocument;
         if (doc && !this.disposed) this.paint(doc);

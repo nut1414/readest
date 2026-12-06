@@ -15,9 +15,21 @@ rustup target add aarch64-apple-ios >/dev/null
 
 [ -d public/vendor/pdfjs ] || pnpm setup-vendors
 
+# Committed files this script rewrites and then restores with git; refuse to
+# run over uncommitted edits to them.
+STAMPED=("$APPLE/Readest.xcodeproj/project.pbxproj" "$APPLE/ShareExtension/Info.plist")
+require_clean() {
+  if [ -n "$(git status --porcelain -- "$@")" ]; then
+    echo "Uncommitted changes in $* would be overwritten; commit or stash them first." >&2
+    exit 1
+  fi
+}
+require_clean "${STAMPED[@]}"
+
 # The generated iOS files are gitignored; create them once, then put back the
 # committed project files that `ios init` rewrites.
 if [ ! -d "$APPLE/Sources" ]; then
+  require_clean src-tauri/gen src-tauri/icons
   CI=true pnpm tauri ios init --ci
   pnpm tauri icon ../../data/icons/readest-book.png
   git checkout -- src-tauri/gen src-tauri/icons
@@ -65,7 +77,7 @@ pnpm build
 CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"beforeBuildCommand":""}}'
 
 # The build stamps the version into committed project files; put them back.
-git checkout -- "$APPLE/Readest.xcodeproj/project.pbxproj" "$APPLE/ShareExtension/Info.plist"
+git checkout -- "${STAMPED[@]}"
 
 WORK=$(mktemp -d)
 mkdir "$WORK/Payload"

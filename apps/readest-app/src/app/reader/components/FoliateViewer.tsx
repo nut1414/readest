@@ -638,6 +638,7 @@ const FoliateViewer: React.FC<{
                 'nbsp',
                 'proofread',
                 'warichu',
+                'migaku',
               ],
             };
             return Promise.resolve(transformContent(ctx));

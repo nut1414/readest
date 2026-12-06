@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   byteOffsetsToUtf16,
   chunkText,
@@ -6,8 +6,17 @@ import {
   parseSpans,
   splitSpans,
   utf8Length,
+  type MigakuWord,
 } from '@/plugins/migaku/protocol';
 import { markedRanges } from '@/plugins/migaku/marks';
+import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
+import { updateWord } from '@/plugins/migaku/client';
+
+vi.mock('@tauri-apps/plugin-http', () => ({ fetch: vi.fn() }));
+vi.mock('@/services/environment', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  isTauriAppPlatform: () => true,
+}));
 import { collectSegments, rangesFor, resolveContext, wrapRubyBases } from '@/plugins/migaku/text';
 
 describe('parseSpans', () => {
@@ -93,14 +102,18 @@ describe('book text', () => {
     expect(rangesFor(segments[0]!, 5, 7).map(String)).toEqual(['読む']);
   });
 
-  it('wraps bare ruby base text in a cfi-skip rb, leaving Word Lens ruby alone', () => {
-    document.body.innerHTML = `${html}<p><ruby class="wl-gloss" cfi-skip="">猫<rt>cat</rt></ruby></p>`;
-    wrapRubyBases(document.body);
-    expect(document.querySelector('p')!.innerHTML).toBe(
-      '私は<ruby><rb cfi-skip="">漢</rb><rt>かん</rt><rb cfi-skip="">字</rb><rt>じ</rt></ruby>を<em>読む</em>。',
+  it('wraps bare ruby base text of the section source in a cfi-skip rb', () => {
+    const source = `<p>私は<ruby>漢<rt>かん</rt>字<rp>(</rp><rt>じ</rt></ruby>と<ruby class="x"><rb>猫</rb><rt>ねこ</rt><br/></ruby></p>`;
+    expect(wrapRubyBases(source)).toBe(
+      '<p>私は<ruby><rb cfi-skip="">漢</rb><rt>かん</rt><rb cfi-skip="">字</rb><rp>(</rp><rt>じ</rt></ruby>と<ruby class="x"><rb>猫</rb><rt>ねこ</rt><br/></ruby></p>',
     );
-    expect(document.querySelector('.wl-gloss')!.innerHTML).toBe('猫<rt>cat</rt>');
+    document.body.innerHTML = wrapRubyBases(html);
     expect(collectSegments(document.body)[0]!.text).toBe('私は漢字を読む。');
+  });
+
+  it('keeps lines split by <br> apart', () => {
+    document.body.innerHTML = '<p>猫だ<br/>犬だ</p>';
+    expect(collectSegments(document.body)[0]!.text).toBe('猫だ\n犬だ');
   });
 
   it('sends the paragraph and byte offset of a selection to resolve', () => {
@@ -111,5 +124,44 @@ describe('book text', () => {
     range.setEnd(em, 2);
     expect(resolveContext(range, '読む')).toEqual({ text: '私は漢字を読む。', at: 15, length: 6 });
     expect(resolveContext(undefined, '読む')).toEqual({ text: '読む', at: 0, length: 6 });
+  });
+
+  it('leaves the whitespace around a selection out of resolve', () => {
+    document.body.innerHTML = '<p>猫が <em>走る</em> 。</p>';
+    const p = document.querySelector('p')!;
+    const range = document.createRange();
+    range.setStart(p.firstChild!, 2);
+    range.setEnd(p.lastChild!, 1);
+    expect(resolveContext(range, ' 走る ')).toEqual({ text: '猫が 走る 。', at: 7, length: 6 });
+    expect(resolveContext(undefined, ' 走る\n')).toEqual({ text: '走る', at: 0, length: 6 });
+  });
+});
+
+describe('updateWord', () => {
+  afterEach(() => vi.mocked(tauriFetch).mockReset());
+
+  it('retries while the proxy is busy', async () => {
+    const word: MigakuWord = {
+      language: 'ja',
+      term: '猫',
+      secondary: 'ねこ',
+      partOfSpeech: '',
+      status: 'LEARNING',
+      tracked: false,
+    };
+    const fetch = vi
+      .mocked(tauriFetch)
+      .mockResolvedValueOnce(new Response('busy', { status: 503 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ word }), { status: 200 }));
+    const settings = {
+      enabled: true,
+      url: 'http://proxy.test',
+      token: 't',
+      language: 'ja',
+      showMarks: true,
+      markStyle: 'underline' as const,
+    };
+    await expect(updateWord(settings, word, { status: 'LEARNING' })).resolves.toEqual(word);
+    expect(fetch).toHaveBeenCalledTimes(2);
   });
 });

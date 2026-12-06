@@ -182,7 +182,8 @@ const DictionaryPopup: React.FC<DictionaryPopupProps> = ({
           vocabularyLang={state.vocabularyLang}
           manualVocabularyOccurrence={state.manualVocabularyOccurrence}
         />
-        <MigakuWordBar word={word} range={migakuRange} />
+        {/* Links in a definition look up other words; the bar edits the selection only. */}
+        {!state.canGoBack && <MigakuWordBar word={word} range={migakuRange} />}
         {/* pb-5 ends the body's scrollbar above the resize grip and its hit
             area, which would otherwise cover its down arrow. */}
         <div className='min-h-0 flex-1 pb-5'>

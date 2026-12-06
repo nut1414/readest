@@ -74,7 +74,8 @@ const DictionarySheet: React.FC<DictionarySheetProps> = ({
       contentClassName='px-0! mt-0! select-text'
       onClose={onDismiss}
     >
-      <MigakuWordBar word={word} range={migakuRange} />
+      {/* Links in a definition look up other words; the bar edits the selection only. */}
+      {!state.canGoBack && <MigakuWordBar word={word} range={migakuRange} />}
       <DictionaryResultsBody {...state} />
     </Dialog>
   );

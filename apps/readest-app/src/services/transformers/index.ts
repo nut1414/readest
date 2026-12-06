@@ -11,6 +11,7 @@ import { proofreadTransformer } from './proofread';
 import { warichuTransformer } from './warichu';
 import { nbspTransformer } from './nbsp';
 import { epubSwitchTransformer } from './epubSwitch';
+import { migakuTransformer } from './migaku';
 
 export const availableTransformers: Transformer[] = [
   epubSwitchTransformer,
@@ -25,5 +26,6 @@ export const availableTransformers: Transformer[] = [
   nbspTransformer,
   proofreadTransformer,
   warichuTransformer,
+  migakuTransformer,
   // Add more transformers here
 ];

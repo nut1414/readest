@@ -68,40 +68,56 @@ const isSkipped = (node: Node) => {
   return false;
 };
 
+const VOID_TAGS = /^<(?:br|img|wbr|hr|input)\b/i;
+
 /**
  * WebKit paints `::highlight` marks on ruby base text only when the base sits
  * in an `<rb>`: bare text in a `<ruby>` gets no mark. Wraps such text in an
  * `<rb cfi-skip>`, which renders the same and leaves every CFI unchanged.
- * Word Lens glosses (their own `cfi-skip` ruby) are left alone.
+ *
+ * Runs on the section source as it loads, before foliate has a document,
+ * selection or range in it: moving text nodes of a live page would collapse
+ * those ranges.
  */
-export const wrapRubyBases = (root: Element) => {
-  for (const ruby of root.querySelectorAll('ruby:not([cfi-skip])')) {
-    for (const node of [...ruby.childNodes]) {
-      if (node.nodeType !== Node.TEXT_NODE || !/\S/u.test(node.textContent ?? '')) continue;
-      const rb = root.ownerDocument.createElementNS(ruby.namespaceURI, 'rb');
-      rb.setAttribute('cfi-skip', '');
-      ruby.insertBefore(rb, node);
-      rb.append(node);
-    }
-  }
-};
+export const wrapRubyBases = (html: string): string =>
+  html.replace(/<ruby(?:\s[^>]*)?>[\s\S]*?<\/ruby>/gi, (ruby) => {
+    let depth = 0;
+    return ruby.replace(/(<[^>]*>)|([^<]+)/g, (part, tag?: string, text?: string) => {
+      if (tag) {
+        if (tag.startsWith('</')) depth--;
+        else if (!/^<[!?]/.test(tag) && !tag.endsWith('/>') && !VOID_TAGS.test(tag)) depth++;
+        return tag;
+      }
+      return depth === 1 && /\S/u.test(text!) ? `<rb cfi-skip="">${text}</rb>` : part;
+    });
+  });
 
-/** Segments of `root` in document order. Whitespace-only segments are dropped. */
+/**
+ * Segments of `root` in document order. A `<br>` is a newline, so the lines
+ * it separates never run together. Whitespace-only segments are dropped.
+ */
 export const collectSegments = (root: Element): Segment[] => {
   const doc = root.ownerDocument;
-  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
   const segments: Segment[] = [];
   let current: Segment | null = null;
-  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
-    if (!node.data || isSkipped(node)) continue;
-    const block = blockOf(node);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if ((node as Element).localName === 'br' && current?.block === blockOf(node)) {
+        current.text += '\n';
+      }
+      continue;
+    }
+    const text = node as Text;
+    if (!text.data || isSkipped(text)) continue;
+    const block = blockOf(text);
     if (!block) continue;
     if (!current || current.block !== block) {
       current = { block, text: '', pieces: [] };
       segments.push(current);
     }
-    current.pieces.push({ node, start: current.text.length });
-    current.text += node.data;
+    current.pieces.push({ node: text, start: current.text.length });
+    current.text += text.data;
   }
   return segments.filter((segment) => /\S/u.test(segment.text));
 };
@@ -160,13 +176,18 @@ export const chunksOf = (segment: Segment): SegmentChunk[] =>
  */
 export const resolveContext = (range: Range | undefined, word: string) => {
   const bytes = (text: string) => new TextEncoder().encode(text).length;
-  const alone = { text: word, at: 0, length: bytes(word) };
+  const trimmed = word.trim();
+  const alone = { text: trimmed, at: 0, length: bytes(trimmed) };
   if (!range) return alone;
   const segment = segmentAt(range.startContainer);
   if (!segment) return alone;
-  const start = offsetOf(segment, range.startContainer, range.startOffset);
-  const end = offsetOf(segment, range.endContainer, range.endOffset);
-  if (start === undefined || end === undefined || end <= start) return alone;
+  let start = offsetOf(segment, range.startContainer, range.startOffset);
+  let end = offsetOf(segment, range.endContainer, range.endOffset);
+  if (start === undefined || end === undefined) return alone;
+  // A selection often takes the space or line break around a word with it.
+  while (start < end && /\s/u.test(segment.text[start]!)) start++;
+  while (end > start && /\s/u.test(segment.text[end - 1]!)) end--;
+  if (end <= start) return alone;
   const chunk = chunksOf(segment).find((c) => start >= c.start && end <= c.start + c.text.length);
   if (!chunk) return alone;
   return {
