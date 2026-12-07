@@ -12,11 +12,13 @@ const SECTION = `<!doctype html><html><head></head><body>
 
 const bytes = (text: string) => new TextEncoder().encode(text).length;
 
-// A stand-in proxy: 漢字 is unknown, 読む learning and tracked, 猫 known.
+// A stand-in proxy: 漢字 is unknown, 読む learning and tracked, 猫 known,
+// 好き unknown and tracked.
 const STATUS: [string, number][] = [
   ['漢字', 0],
   ['読む', 9],
   ['猫', 2],
+  ['好き', 8],
 ];
 const analyze = (body: string, status = STATUS) => {
   const rows: string[] = [];
@@ -91,7 +93,7 @@ describe('MigakuMarks', () => {
     expect(bodies).toEqual(['私は漢字を読む。\n猫が好き。']);
     expect(text('migaku-unknown')).toEqual(['漢', '字']);
     expect(text('migaku-learning')).toEqual(['読む']);
-    expect(text('migaku-tracked')).toEqual(['読む']);
+    expect(text('migaku-tracked')).toEqual(['好き']);
     expect(doc.getElementById('readest-migaku-marks')?.textContent).toContain(
       '::highlight(migaku-unknown)',
     );

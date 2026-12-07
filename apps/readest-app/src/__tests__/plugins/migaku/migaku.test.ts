@@ -80,17 +80,19 @@ describe('UTF-8 offsets', () => {
 });
 
 describe('markedRanges', () => {
-  it('marks only unknown and learning words, plus tracked ones', () => {
+  it('marks unknown and learning words, and tracked unknown ones apart', () => {
     const text = '猫が犬を見た';
     const ranges = markedRanges(text, [
       [0, 3, 0],
       [3, 3, 2],
       [6, 3, 9],
+      [9, 3, 8],
       [12, 6, 3],
     ]);
     expect(ranges).toEqual([
       { start: 0, end: 1, names: ['migaku-unknown'] },
-      { start: 2, end: 3, names: ['migaku-learning', 'migaku-tracked'] },
+      { start: 2, end: 3, names: ['migaku-learning'] },
+      { start: 3, end: 4, names: ['migaku-tracked'] },
     ]);
   });
 });

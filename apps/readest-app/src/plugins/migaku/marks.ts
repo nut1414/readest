@@ -41,22 +41,36 @@ type HighlightWindow = Window & {
   CSS?: { highlights?: Map<string, unknown> };
 };
 
+// Migaku's own status colors (browser extension 1.33): a solid bar under the
+// word, red for unknown, orange for learning, lavender for tracked unknown.
+const MIGAKU = {
+  unknown: 'rgba(254,70,112,0.5)', // #fe467080
+  learning: 'rgba(255,147,69,0.5)', // #ff934580
+  tracked: '#c6a5fa',
+};
+
 export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
-  const unknown = eink ? 'currentColor' : '#3b82f6';
-  const learning = eink ? 'currentColor' : '#f59e0b';
-  const tint = eink ? 'rgba(0,0,0,0.12)' : 'rgba(168,85,247,0.18)';
   // Vertical text keeps its right side for furigana; marks go on the left.
   const root = ':root { text-underline-position: left; }';
-  if (settings.markStyle === 'highlight' && !eink) {
+  if (eink) {
+    // No color on e-ink, so the line style tells the states apart.
     return `${root}
-::highlight(migaku-unknown) { background-color: rgba(59,130,246,0.25); }
-::highlight(migaku-learning) { background-color: rgba(245,158,11,0.3); }
-::highlight(migaku-tracked) { text-decoration: underline solid #a855f7 2px; }`;
+::highlight(migaku-unknown) { text-decoration: underline dotted currentColor 2px; text-underline-offset: 0.2em; }
+::highlight(migaku-learning) { text-decoration: underline double currentColor 1px; text-underline-offset: 0.2em; }
+::highlight(migaku-tracked) { text-decoration: underline solid currentColor 2px; text-underline-offset: 0.2em; }`;
   }
+  if (settings.markStyle === 'highlight') {
+    return `${root}
+::highlight(migaku-unknown) { background-color: rgba(254,70,112,0.25); }
+::highlight(migaku-learning) { background-color: rgba(255,147,69,0.3); }
+::highlight(migaku-tracked) { background-color: rgba(198,165,250,0.45); }`;
+  }
+  const bar = (color: string) =>
+    `text-decoration: underline solid ${color} 2px; text-underline-offset: 0.25em;`;
   return `${root}
-::highlight(migaku-unknown) { text-decoration: underline dotted ${unknown} 2px; text-underline-offset: 0.2em; }
-::highlight(migaku-learning) { text-decoration: underline double ${learning} 1px; text-underline-offset: 0.2em; }
-::highlight(migaku-tracked) { background-color: ${tint}; }`;
+::highlight(migaku-unknown) { ${bar(MIGAKU.unknown)} }
+::highlight(migaku-learning) { ${bar(MIGAKU.learning)} }
+::highlight(migaku-tracked) { ${bar(MIGAKU.tracked)} }`;
 };
 
 /** UTF-16 ranges in `text` of the marked spans, grouped by highlight name. */
@@ -69,9 +83,13 @@ export const markedRanges = (text: string, spans: readonly Span[]) => {
   return marked.map(([, , flags], i) => ({
     start: offsets[2 * i]!,
     end: offsets[2 * i + 1]!,
+    // As in Migaku, tracking recolors an unknown word; a learning one stays orange.
     names: [
-      flags % 8 === WordState.Unknown ? 'migaku-unknown' : 'migaku-learning',
-      ...(flags & TRACKED_FLAG ? ['migaku-tracked'] : []),
+      flags % 8 === WordState.Learning
+        ? 'migaku-learning'
+        : flags & TRACKED_FLAG
+          ? 'migaku-tracked'
+          : 'migaku-unknown',
     ],
   }));
 };
