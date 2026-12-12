@@ -220,3 +220,20 @@ describe('Migaku gateway', () => {
     fetch.mockReset();
   });
 });
+
+it('filters marks by status and keeps tracked paws independent of bars', () => {
+  const spans: [number, number, number][] = [
+    [0, 3, 0],
+    [3, 3, 9],
+    [6, 3, 8],
+    [9, 3, 10],
+  ];
+  expect(markedRanges('猫犬馬鳥', spans, { trackedOnly: true, showLearning: false })).toEqual([
+    { start: 1, end: 2, name: null, tracked: true },
+    { start: 2, end: 3, name: 'migaku-tracked', tracked: true },
+    { start: 3, end: 4, name: null, tracked: true },
+  ]);
+  expect(markedRanges('猫犬馬鳥', spans, { showUnknown: false, pawSize: 'off' })).toEqual([
+    { start: 1, end: 2, name: 'migaku-learning', tracked: false },
+  ]);
+});

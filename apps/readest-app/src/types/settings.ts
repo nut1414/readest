@@ -224,6 +224,13 @@ export interface MigakuSettings {
   showMarks: boolean;
   /** `underline` draws dotted/double lines, `highlight` tints the word. */
   markStyle: 'underline' | 'highlight';
+  showUnknown?: boolean;
+  showLearning?: boolean;
+  trackedOnly?: boolean;
+  pawSize?: 'off' | 'compact' | 'normal' | 'large';
+  lineWeight?: 'thin' | 'normal' | 'bold';
+  /** Include text from following paragraphs in page analysis. */
+  preload?: boolean;
   allowSelfSignedCert?: boolean;
 }
 

@@ -27,6 +27,12 @@ export const DEFAULT_MIGAKU_SETTINGS: MigakuSettings = {
   language: 'ja',
   showMarks: true,
   markStyle: 'underline',
+  showUnknown: true,
+  showLearning: true,
+  trackedOnly: false,
+  pawSize: 'normal',
+  lineWeight: 'normal',
+  preload: true,
 };
 
 export const getMigakuSettings = (): MigakuSettings => ({

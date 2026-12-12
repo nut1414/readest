@@ -1,3 +1,5 @@
+import type { MigakuSettings } from '@/types/settings';
+
 // Migaku 1.33.0.5 uses the status bar for progress and a separate paw for
 // tracking. Learning stays orange even when tracked.
 export const ink = {
@@ -50,7 +52,13 @@ function wordLines(ranges: Range[], vertical: boolean) {
 
 // A passive group in foliate's SVG stays out of the book DOM and annotation
 // hit testing. Batch all the strokes of one color into one path.
-export function createMarkers(doc: Document, dark: boolean, eink: boolean, underline: boolean) {
+export function createMarkers(
+  doc: Document,
+  dark: boolean,
+  eink: boolean,
+  underline: boolean,
+  settings: Pick<MigakuSettings, 'pawSize' | 'lineWeight'> = {},
+) {
   const group = svg('g');
   group.setAttribute('aria-hidden', 'true');
   group.setAttribute('pointer-events', 'none');
@@ -62,7 +70,9 @@ export function createMarkers(doc: Document, dark: boolean, eink: boolean, under
     const zoom = Number(getComputedStyle(doc.body).zoom) || 1;
     group.setAttribute('transform', `scale(${zoom})`);
   }
-  const pawScale = eink ? 1 : 8 / 9;
+  const pawScale =
+    settings.pawSize === 'compact' ? 6 / 9 : settings.pawSize === 'large' || eink ? 1 : 8 / 9;
+  const width = settings.lineWeight === 'thin' ? 1 : settings.lineWeight === 'bold' ? 2 : 1.5;
   const mono = dark ? '#fff' : '#000';
   function add(
     ranges: Range[],
@@ -118,7 +128,7 @@ export function createMarkers(doc: Document, dark: boolean, eink: boolean, under
     for (const [name, strokes] of paths) {
       const path = svg('path');
       path.setAttribute('stroke', eink ? mono : ink[name]);
-      path.setAttribute('stroke-width', '1.5');
+      path.setAttribute('stroke-width', String(width));
       if (eink && name !== 'migaku-tracked') {
         path.setAttribute('stroke-dasharray', name === 'migaku-unknown' ? '0.1 3' : '4 3');
       }

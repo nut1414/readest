@@ -12,7 +12,13 @@ import {
   testConnection,
 } from '@/plugins/migaku/client';
 import SubPageHeader from '../SubPageHeader';
-import { BoxedList, SectionTitle, SettingsSwitchRow } from '../primitives';
+import {
+  BoxedList,
+  SectionTitle,
+  SettingsRow,
+  SettingsSelect,
+  SettingsSwitchRow,
+} from '../primitives';
 import SelfSignedCertSwitch from './SelfSignedCertSwitch';
 
 interface MigakuFormProps {
@@ -38,7 +44,8 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
   const [testing, setTesting] = useState(false);
 
   const save = async (patch: Partial<MigakuSettings>) => {
-    const next = { ...settings, migaku: { ...migaku, ...patch } };
+    const live = useSettingsStore.getState().settings;
+    const next = { ...live, migaku: { ...DEFAULT_MIGAKU_SETTINGS, ...live.migaku, ...patch } };
     setSettings(next);
     await saveSettings(envConfig, next);
   };
@@ -103,14 +110,71 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
             checked={migaku.showMarks}
             onChange={() => save({ showMarks: !migaku.showMarks })}
           />
-          <SettingsSwitchRow
-            label={_('Highlight Instead of Underline')}
-            checked={migaku.markStyle === 'highlight'}
-            onChange={() =>
-              save({ markStyle: migaku.markStyle === 'highlight' ? 'underline' : 'highlight' })
-            }
-          />
         </BoxedList>
+        {migaku.showMarks && (
+          <div className='space-y-1.5'>
+            <SectionTitle>{_('Page marks')}</SectionTitle>
+            <BoxedList>
+              <SettingsSwitchRow
+                label={_('Tracked words only')}
+                checked={!!migaku.trackedOnly}
+                onChange={() => save({ trackedOnly: !migaku.trackedOnly })}
+              />
+              <SettingsSwitchRow
+                label={_('Mark unknown words')}
+                checked={migaku.showUnknown !== false}
+                onChange={() => save({ showUnknown: migaku.showUnknown === false })}
+              />
+              <SettingsSwitchRow
+                label={_('Mark learning words')}
+                checked={migaku.showLearning !== false}
+                onChange={() => save({ showLearning: migaku.showLearning === false })}
+              />
+              <SettingsRow label={_('Tracking paw')}>
+                <SettingsSelect
+                  ariaLabel={_('Tracking paw')}
+                  value={migaku.pawSize ?? 'normal'}
+                  options={[
+                    { value: 'off', label: _('Off') },
+                    { value: 'compact', label: _('Small') },
+                    { value: 'normal', label: _('Default') },
+                    { value: 'large', label: _('Large') },
+                  ]}
+                  onChange={(e) => save({ pawSize: e.target.value as MigakuSettings['pawSize'] })}
+                />
+              </SettingsRow>
+              <SettingsSwitchRow
+                label={_('Highlight Instead of Underline')}
+                checked={migaku.markStyle === 'highlight'}
+                onChange={() =>
+                  save({ markStyle: migaku.markStyle === 'highlight' ? 'underline' : 'highlight' })
+                }
+              />
+              {migaku.markStyle !== 'highlight' && (
+                <SettingsRow label={_('Underline weight')}>
+                  <SettingsSelect
+                    ariaLabel={_('Underline weight')}
+                    value={migaku.lineWeight ?? 'normal'}
+                    options={[
+                      { value: 'thin', label: _('Thin') },
+                      { value: 'normal', label: _('Default') },
+                      { value: 'bold', label: _('Bold') },
+                    ]}
+                    onChange={(e) =>
+                      save({ lineWeight: e.target.value as MigakuSettings['lineWeight'] })
+                    }
+                  />
+                </SettingsRow>
+              )}
+              <SettingsSwitchRow
+                label={_('Analyze ahead')}
+                description={_('Include upcoming paragraphs for faster page turns.')}
+                checked={migaku.preload !== false}
+                onChange={() => save({ preload: migaku.preload === false })}
+              />
+            </BoxedList>
+          </div>
+        )}
 
         <form
           className='space-y-4'

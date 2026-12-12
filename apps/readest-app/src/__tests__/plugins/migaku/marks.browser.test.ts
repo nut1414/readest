@@ -283,3 +283,71 @@ describe('Migaku reader overlay', () => {
     marks.dispose();
   });
 });
+
+it('uses the selected stroke and paw size and skips lookahead when disabled', async () => {
+  useSettingsStore.setState({
+    settings: {
+      ...settings,
+      migaku: { ...settings.migaku!, lineWeight: 'thin', pawSize: 'compact', preload: false },
+    },
+  });
+  const bodies: string[] = [];
+  vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+    const body = String(init?.body);
+    bodies.push(body);
+    return new Response(analyze(body), { status: 200 });
+  });
+  const { doc, iframe } = await openSection();
+  doc.body.style.cssText = 'font:24px/2 serif';
+  const visible = doc.createRange();
+  visible.selectNodeContents(doc.querySelector('p')!);
+  const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  document.body.append(overlay);
+  const marks = new MigakuMarks(
+    () => visible,
+    () => false,
+    throwError,
+    () => overlay,
+  );
+  try {
+    marks.refresh();
+    await vi.waitFor(() => expect(overlay.querySelector('[data-migaku-paw]')).toBeTruthy());
+    expect(bodies.join('')).not.toContain('猫');
+    expect(overlay.querySelector('[stroke]')?.getAttribute('stroke-width')).toBe('1');
+    expect(
+      overlay.querySelector('[data-migaku-paw]')!.getBoundingClientRect().width,
+    ).toBeLessThanOrEqual(6);
+  } finally {
+    marks.dispose();
+    iframe.remove();
+    overlay.remove();
+    vi.restoreAllMocks();
+  }
+});
+
+it('does not send text for analysis when every visible marker is off', async () => {
+  useSettingsStore.setState({
+    settings: {
+      ...settings,
+      migaku: { ...settings.migaku!, showUnknown: false, showLearning: false, pawSize: 'off' },
+    },
+  });
+  const fetch = vi.spyOn(window, 'fetch').mockResolvedValue(new Response(analyze('')));
+  const { doc, iframe } = await openSection();
+  const visible = doc.createRange();
+  visible.selectNodeContents(doc.body);
+  const marks = new MigakuMarks(
+    () => visible,
+    () => false,
+    throwError,
+  );
+  try {
+    marks.refresh();
+    await Promise.resolve();
+    expect(fetch).not.toHaveBeenCalled();
+  } finally {
+    marks.dispose();
+    iframe.remove();
+    vi.restoreAllMocks();
+  }
+});

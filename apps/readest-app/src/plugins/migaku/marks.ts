@@ -60,8 +60,9 @@ export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
 ::highlight(migaku-learning) { background-color: #ff93452b; }
 ::highlight(migaku-tracked) { background-color: #c6a5fa38; }`;
   }
+  const weight = settings.lineWeight === 'bold' ? 2 : settings.lineWeight === 'thin' ? 1 : 1.5;
   const bar = (color: string) =>
-    `text-decoration: underline solid ${color} 1px; text-underline-offset: 0.16em;`;
+    `text-decoration: underline solid ${color} ${weight}px; text-underline-offset: 0.16em;`;
   return `${root}
 ::highlight(migaku-unknown) { ${bar(ink['migaku-unknown'])} }
 ::highlight(migaku-learning) { ${bar(ink['migaku-learning'])} }
@@ -69,10 +70,21 @@ export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
 };
 
 /** UTF-16 ranges in `text` of the marked spans, grouped by highlight name. */
-export const markedRanges = (text: string, spans: readonly Span[]) => {
-  const marked = spans.filter(
-    ([, , flags]) => flags % 8 <= WordState.Learning || flags & TRACKED_FLAG,
-  );
+export const markedRanges = (
+  text: string,
+  spans: readonly Span[],
+  settings: Pick<MigakuSettings, 'trackedOnly' | 'showUnknown' | 'showLearning' | 'pawSize'> = {},
+) => {
+  const marked = spans.filter(([, , flags]) => {
+    const tracked = !!(flags & TRACKED_FLAG);
+    if (settings.trackedOnly && !tracked) return false;
+    if (tracked && settings.pawSize !== 'off') return true;
+    const status = flags % 8;
+    return (
+      (status === WordState.Unknown && settings.showUnknown !== false) ||
+      (status === WordState.Learning && settings.showLearning !== false)
+    );
+  });
   const offsets = byteOffsetsToUtf16(
     text,
     marked.flatMap(([start, length]) => [start, start + length]),
@@ -81,11 +93,22 @@ export const markedRanges = (text: string, spans: readonly Span[]) => {
     const tracked = !!(flags & TRACKED_FLAG);
     const status = flags % 8;
     let name: MarkName | null = null;
-    if (status === WordState.Unknown) name = tracked ? 'migaku-tracked' : 'migaku-unknown';
-    if (status === WordState.Learning) name = 'migaku-learning';
-    return { start: offsets[2 * i]!, end: offsets[2 * i + 1]!, name, tracked };
+    if (status === WordState.Unknown && settings.showUnknown !== false)
+      name = tracked ? 'migaku-tracked' : 'migaku-unknown';
+    if (status === WordState.Learning && settings.showLearning !== false) name = 'migaku-learning';
+    return {
+      start: offsets[2 * i]!,
+      end: offsets[2 * i + 1]!,
+      name,
+      tracked: tracked && settings.pawSize !== 'off',
+    };
   });
 };
+
+const hasPageMarks = (settings: MigakuSettings) =>
+  isMigakuReady(settings) &&
+  settings.showMarks &&
+  (settings.showUnknown !== false || settings.showLearning !== false || settings.pawSize !== 'off');
 
 export class MigakuMarks {
   private cache = new Map<string, CacheEntry>();
@@ -113,7 +136,8 @@ export class MigakuMarks {
     const settings = getMigakuSettings();
     const range = this.getRange();
     const doc = range?.startContainer.ownerDocument;
-    if (!isMigakuReady(settings) || !settings.showMarks) {
+    if (!hasPageMarks(settings)) {
+      this.queue = [];
       this.clear();
       return;
     }
@@ -142,7 +166,7 @@ export class MigakuMarks {
     const visible = chunks.slice(first, last + 1);
     const ahead: SegmentChunk[] = [];
     let bytes = 0;
-    for (const chunk of chunks.slice(last + 1)) {
+    for (const chunk of settings.preload === false ? [] : chunks.slice(last + 1)) {
       bytes += utf8Length(chunk.text);
       if (bytes > LOOKAHEAD_BYTES) break;
       ahead.push(chunk);
@@ -255,13 +279,13 @@ export class MigakuMarks {
     const state = this.docs.get(doc);
     if (!state) return;
     const settings = getMigakuSettings();
-    if (!isMigakuReady(settings) || !settings.showMarks) return this.clear();
+    if (!hasPageMarks(settings)) return this.clear();
     // The text may have been replaced while a page request was in flight.
     if (!state.chunks) return this.refresh();
     const eink = this.isEink();
     const overlay = this.getOverlay?.(doc);
     const underline = !registry || !win?.Highlight || eink || settings.markStyle !== 'highlight';
-    const markers = overlay && createMarkers(doc, this.dark, eink, underline);
+    const markers = overlay && createMarkers(doc, this.dark, eink, underline, settings);
     const groups = new Map<string, Range[]>(HIGHLIGHTS.map((name) => [name, []]));
     for (const chunk of state.paintChunks) {
       const entry = this.cache.get(chunk.text);
@@ -269,7 +293,7 @@ export class MigakuMarks {
       const style = getComputedStyle(chunk.segment.block);
       const vertical = style.writingMode.startsWith('vertical');
       const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
-      for (const mark of markedRanges(chunk.text, entry.spans)) {
+      for (const mark of markedRanges(chunk.text, entry.spans, settings)) {
         const ranges = rangesFor(chunk.segment, chunk.start + mark.start, chunk.start + mark.end);
         markers?.add(ranges, mark.name, mark.tracked, vertical, lineHeight);
         if (mark.name && (!overlay || !underline)) groups.get(mark.name)!.push(...ranges);
