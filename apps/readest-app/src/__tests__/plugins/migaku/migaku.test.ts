@@ -85,7 +85,7 @@ describe('UTF-8 offsets', () => {
 });
 
 describe('markedRanges', () => {
-  it('marks unknown and learning words, and tracked unknown ones apart', () => {
+  it('keeps tracking independent of the word color', () => {
     const text = '猫が犬を見た';
     const ranges = markedRanges(text, [
       [0, 3, 0],
@@ -95,9 +95,18 @@ describe('markedRanges', () => {
       [12, 6, 3],
     ]);
     expect(ranges).toEqual([
-      { start: 0, end: 1, names: ['migaku-unknown'] },
-      { start: 2, end: 3, names: ['migaku-learning'] },
-      { start: 3, end: 4, names: ['migaku-tracked'] },
+      { start: 0, end: 1, name: 'migaku-unknown', tracked: false },
+      { start: 2, end: 3, name: 'migaku-learning', tracked: true },
+      { start: 3, end: 4, name: 'migaku-tracked', tracked: true },
+    ]);
+    expect(
+      markedRanges('猫犬', [
+        [0, 3, 10],
+        [3, 3, 11],
+      ]),
+    ).toEqual([
+      { start: 0, end: 1, name: null, tracked: true },
+      { start: 1, end: 2, name: null, tracked: true },
     ]);
   });
 });

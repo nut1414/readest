@@ -165,3 +165,120 @@ describe('MigakuMarks', () => {
     marks.dispose();
   });
 });
+
+describe('Migaku reader overlay', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    document.querySelectorAll('iframe, svg[data-test-overlay]').forEach((node) => node.remove());
+  });
+
+  it.each([
+    'horizontal-tb',
+    'vertical-rl',
+  ])('separates words and centers one paw across ruby in %s', async (writingMode) => {
+    useSettingsStore.setState({ settings });
+    vi.spyOn(window, 'fetch').mockImplementation(
+      async (_url, init) =>
+        new Response(
+          analyze(String(init?.body), [
+            ['漢字', 8],
+            ['読む', 9],
+            ['猫', 10],
+            ['好き', 0],
+          ]),
+        ),
+    );
+    const { doc } = await openSection();
+    doc.body.style.cssText = `writing-mode:${writingMode};font:24px/2 serif`;
+    const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    overlay.dataset['testOverlay'] = '';
+    document.body.append(overlay);
+    const visible = doc.createRange();
+    visible.selectNodeContents(doc.body);
+    const before = doc.body.innerHTML;
+    const marks = new MigakuMarks(
+      () => visible,
+      () => false,
+      throwError,
+      () => overlay,
+    );
+    marks.refresh();
+    await vi.waitFor(() => expect(overlay.querySelectorAll('[data-migaku-paw]')).toHaveLength(3));
+    expect(doc.body.innerHTML).toBe(before);
+    const bar = overlay.querySelector('[stroke="#c6a5fa"]') as SVGPathElement;
+    const paw = overlay.querySelector('[data-migaku-paw]') as SVGPathElement;
+    expect(paw.getAttribute('fill')).toBe('#672fc3');
+    expect(overlay.querySelector('[stroke="#ff934580"]')).toBeTruthy();
+    expect(overlay.querySelector('[stroke="#fe467080"]')).toBeTruthy();
+    const bases = [...doc.querySelectorAll('rb')].map((node) => {
+      const range = doc.createRange();
+      range.selectNodeContents(node);
+      return range.getBoundingClientRect();
+    });
+    const first = bases[0]!;
+    const last = bases[1]!;
+    const box = bar.getBBox();
+    const icon = paw.getBoundingClientRect();
+    const root = overlay.getBoundingClientRect();
+    if (writingMode === 'vertical-rl') {
+      expect(box.x).toBeLessThan(first.left);
+      expect(box.height).toBeLessThan(last.bottom - first.top);
+      expect(icon.top + icon.height / 2 - root.top).toBeCloseTo((first.top + last.bottom) / 2, 0);
+    } else {
+      expect(box.y).toBeGreaterThan(first.bottom);
+      expect(box.width).toBeLessThan(last.right - first.left);
+      expect(icon.left + icon.width / 2 - root.left).toBeCloseTo((first.left + last.right) / 2, 0);
+    }
+    marks.refresh();
+    expect(overlay.querySelectorAll('[data-migaku-paw]')).toHaveLength(3);
+    marks.dispose();
+    expect(overlay.children).toHaveLength(0);
+  });
+
+  it.each([
+    false,
+    true,
+  ])('keeps a single paw when a word wraps in tight lines (e-ink %s)', async (eink) => {
+    useSettingsStore.setState({
+      settings: { ...settings, migaku: { ...settings.migaku!, markStyle: 'highlight' } },
+    });
+    vi.spyOn(window, 'fetch').mockResolvedValue(
+      new Response(analyze('東京大学', [['東京大学', 9]])),
+    );
+    const { doc } = await openSection(
+      '<!doctype html><body><p style="width:2em;font:18px/1.35 serif">東京大学</p></body>',
+    );
+    const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    overlay.dataset['testOverlay'] = '';
+    document.body.append(overlay);
+    const visible = doc.createRange();
+    visible.selectNodeContents(doc.body);
+    const marks = new MigakuMarks(
+      () => visible,
+      () => eink,
+      throwError,
+      () => overlay,
+      true,
+    );
+    marks.refresh();
+    await vi.waitFor(() => expect(overlay.querySelectorAll('[data-migaku-paw]')).toHaveLength(1));
+    const paw = overlay.querySelector('[data-migaku-paw]')!;
+    expect(paw.getAttribute('fill')).toBe(eink ? '#fff' : '#b272ff');
+    const text = doc.createRange();
+    text.selectNodeContents(doc.querySelector('p')!);
+    const lines = text.getClientRects();
+    expect(lines.length).toBe(2);
+    expect(paw.getBoundingClientRect().bottom - overlay.getBoundingClientRect().top).toBeLessThan(
+      lines[1]!.top,
+    );
+    const bar = overlay.querySelector('[stroke]');
+    if (eink) {
+      expect(bar?.getAttribute('stroke-dasharray')).toBe('4 3');
+      expect(bar?.getAttribute('d')?.match(/M/g)).toHaveLength(3);
+    } else {
+      expect(bar).toBeNull();
+      expect(doc.getElementById('readest-migaku-marks')?.textContent).toContain('#ff93452b');
+    }
+    marks.dispose();
+  });
+});

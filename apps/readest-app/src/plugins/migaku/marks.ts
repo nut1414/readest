@@ -9,11 +9,12 @@ import {
   WordState,
   type Span,
 } from './protocol';
+import { createMarkers, ink, type MarkName } from './marker';
 import { chunksOf, collectSegments, rangesFor, type SegmentChunk } from './text';
 
 /**
- * Draws Migaku word status on the visible section with the CSS Custom
- * Highlight API, so the book's DOM, layout and selection stay untouched.
+ * Draws status bars and paws on foliate's overlay. CSS Custom Highlights
+ * provide background tints and a fallback for readers without an overlay.
  *
  * Text is analyzed per block (paragraph) and cached by its text, which keeps
  * marks across page turns and relayouts. Each refresh asks for the blocks on
@@ -34,19 +35,13 @@ interface CacheEntry {
 interface DocState {
   chunks: SegmentChunk[] | null;
   observer: MutationObserver;
+  markers?: SVGElement;
+  paintChunks: SegmentChunk[];
 }
 
 type HighlightWindow = Window & {
   Highlight?: new (...ranges: Range[]) => unknown;
   CSS?: { highlights?: Map<string, unknown> };
-};
-
-// Migaku's own status colors (browser extension 1.33): a solid bar under the
-// word, red for unknown, orange for learning, lavender for tracked unknown.
-const MIGAKU = {
-  unknown: 'rgba(254,70,112,0.5)', // #fe467080
-  learning: 'rgba(255,147,69,0.5)', // #ff934580
-  tracked: '#c6a5fa',
 };
 
 export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
@@ -61,37 +56,35 @@ export const marksStyle = (settings: MigakuSettings, eink: boolean): string => {
   }
   if (settings.markStyle === 'highlight') {
     return `${root}
-::highlight(migaku-unknown) { background-color: rgba(254,70,112,0.25); }
-::highlight(migaku-learning) { background-color: rgba(255,147,69,0.3); }
-::highlight(migaku-tracked) { background-color: rgba(198,165,250,0.45); }`;
+::highlight(migaku-unknown) { background-color: #fe467022; }
+::highlight(migaku-learning) { background-color: #ff93452b; }
+::highlight(migaku-tracked) { background-color: #c6a5fa38; }`;
   }
   const bar = (color: string) =>
-    `text-decoration: underline solid ${color} 2px; text-underline-offset: 0.25em;`;
+    `text-decoration: underline solid ${color} 1px; text-underline-offset: 0.16em;`;
   return `${root}
-::highlight(migaku-unknown) { ${bar(MIGAKU.unknown)} }
-::highlight(migaku-learning) { ${bar(MIGAKU.learning)} }
-::highlight(migaku-tracked) { ${bar(MIGAKU.tracked)} }`;
+::highlight(migaku-unknown) { ${bar(ink['migaku-unknown'])} }
+::highlight(migaku-learning) { ${bar(ink['migaku-learning'])} }
+::highlight(migaku-tracked) { ${bar(ink['migaku-tracked'])} }`;
 };
 
 /** UTF-16 ranges in `text` of the marked spans, grouped by highlight name. */
 export const markedRanges = (text: string, spans: readonly Span[]) => {
-  const marked = spans.filter(([, , flags]) => flags % 8 <= WordState.Learning);
+  const marked = spans.filter(
+    ([, , flags]) => flags % 8 <= WordState.Learning || flags & TRACKED_FLAG,
+  );
   const offsets = byteOffsetsToUtf16(
     text,
     marked.flatMap(([start, length]) => [start, start + length]),
   );
-  return marked.map(([, , flags], i) => ({
-    start: offsets[2 * i]!,
-    end: offsets[2 * i + 1]!,
-    // As in Migaku, tracking recolors an unknown word; a learning one stays orange.
-    names: [
-      flags % 8 === WordState.Learning
-        ? 'migaku-learning'
-        : flags & TRACKED_FLAG
-          ? 'migaku-tracked'
-          : 'migaku-unknown',
-    ],
-  }));
+  return marked.map(([, , flags], i) => {
+    const tracked = !!(flags & TRACKED_FLAG);
+    const status = flags % 8;
+    let name: MarkName | null = null;
+    if (status === WordState.Unknown) name = tracked ? 'migaku-tracked' : 'migaku-unknown';
+    if (status === WordState.Learning) name = 'migaku-learning';
+    return { start: offsets[2 * i]!, end: offsets[2 * i + 1]!, name, tracked };
+  });
 };
 
 export class MigakuMarks {
@@ -110,6 +103,8 @@ export class MigakuMarks {
     private readonly getRange: () => Range | null | undefined,
     private readonly isEink: () => boolean,
     private readonly onError: (message: string) => void,
+    private readonly getOverlay?: (doc: Document) => SVGSVGElement | undefined,
+    private readonly dark = false,
   ) {}
 
   /** Paints what is cached for the visible section and fetches what is missing. */
@@ -138,7 +133,12 @@ export class MigakuMarks {
         last = i;
       }
     });
-    if (first < 0) return;
+    if (first < 0) {
+      this.queue = [];
+      this.docs.get(doc)!.paintChunks = [];
+      this.paint(doc);
+      return;
+    }
     const visible = chunks.slice(first, last + 1);
     const ahead: SegmentChunk[] = [];
     let bytes = 0;
@@ -148,6 +148,9 @@ export class MigakuMarks {
       ahead.push(chunk);
     }
     const unique = (list: SegmentChunk[]) => [...new Set(list.filter(stale).map((c) => c.text))];
+    // Limit geometry reads to this page and its lookahead, even after the
+    // entire chapter has entered the analysis cache.
+    this.docs.get(doc)!.paintChunks = [...visible, ...ahead];
     this.queue = [...packTexts(unique(visible)), ...packTexts(unique(ahead))];
     this.paint(doc);
     void this.pump();
@@ -177,6 +180,7 @@ export class MigakuMarks {
     for (const [old, oldState] of this.docs) {
       if (old.defaultView) continue;
       oldState.observer.disconnect();
+      oldState.markers?.remove();
       this.docs.delete(old);
     }
     let state = this.docs.get(doc);
@@ -186,7 +190,7 @@ export class MigakuMarks {
         if (current) current.chunks = null;
       });
       observer.observe(doc.body, { childList: true, subtree: true, characterData: true });
-      state = { chunks: null, observer };
+      state = { chunks: null, observer, paintChunks: [] };
       this.docs.set(doc, state);
     }
     let style = doc.getElementById(STYLE_ID);
@@ -249,18 +253,39 @@ export class MigakuMarks {
     const win = doc.defaultView as HighlightWindow | null;
     const registry = win?.CSS?.highlights;
     const state = this.docs.get(doc);
-    if (!win?.Highlight || !registry || !state) return;
-    const chunks = this.chunksFor(doc, getMigakuSettings());
+    if (!state) return;
+    const settings = getMigakuSettings();
+    if (!isMigakuReady(settings) || !settings.showMarks) return this.clear();
+    // The text may have been replaced while a page request was in flight.
+    if (!state.chunks) return this.refresh();
+    const eink = this.isEink();
+    const overlay = this.getOverlay?.(doc);
+    const underline = !registry || !win?.Highlight || eink || settings.markStyle !== 'highlight';
+    const markers = overlay && createMarkers(doc, this.dark, eink, underline);
     const groups = new Map<string, Range[]>(HIGHLIGHTS.map((name) => [name, []]));
-    for (const chunk of chunks) {
+    for (const chunk of state.paintChunks) {
       const entry = this.cache.get(chunk.text);
       if (!entry) continue;
+      const style = getComputedStyle(chunk.segment.block);
+      const vertical = style.writingMode.startsWith('vertical');
+      const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
       for (const mark of markedRanges(chunk.text, entry.spans)) {
         const ranges = rangesFor(chunk.segment, chunk.start + mark.start, chunk.start + mark.end);
-        mark.names.forEach((name) => groups.get(name)!.push(...ranges));
+        markers?.add(ranges, mark.name, mark.tracked, vertical, lineHeight);
+        if (mark.name && (!overlay || !underline)) groups.get(mark.name)!.push(...ranges);
       }
     }
-    for (const [name, ranges] of groups) registry.set(name, new win.Highlight(...ranges));
+    state.markers?.remove();
+    if (markers && overlay) {
+      state.markers = markers.finish();
+      overlay.append(state.markers);
+    }
+    if (registry && win?.Highlight) {
+      for (const [name, ranges] of groups) {
+        if (ranges.length) registry.set(name, new win.Highlight(...ranges));
+        else registry.delete(name);
+      }
+    }
     // Unloaded sections lose their window; let them go.
     for (const old of this.painted) if (!old.defaultView) this.painted.delete(old);
     this.painted.add(doc);
@@ -268,6 +293,7 @@ export class MigakuMarks {
 
   private clear() {
     for (const doc of this.painted) {
+      this.docs.get(doc)?.markers?.remove();
       const registry = (doc.defaultView as HighlightWindow | null)?.CSS?.highlights;
       HIGHLIGHTS.forEach((name) => registry?.delete(name));
     }

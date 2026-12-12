@@ -14,6 +14,7 @@ import {
 } from '@/plugins/migaku/client';
 import type { MigakuStatus, MigakuWord } from '@/plugins/migaku/protocol';
 import { resolveContext } from '@/plugins/migaku/text';
+import { PAW } from '@/plugins/migaku/marker';
 import { MIGAKU_STATUS_CHANGED } from '../MigakuMarksLayer';
 
 interface MigakuWordBarProps {
@@ -156,6 +157,14 @@ const MigakuWordBar: React.FC<MigakuWordBarProps> = ({ word, range }) => {
               current.tracked ? 'btn-contrast' : 'btn-ghost',
             )}
           >
+            <svg aria-hidden='true' viewBox='0 0 24 24' className='size-4'>
+              <path
+                d={PAW}
+                fill={current.tracked ? 'currentColor' : 'none'}
+                stroke='currentColor'
+                strokeWidth={current.tracked ? 0 : 1.5}
+              />
+            </svg>
             {current.tracked ? _('Tracked') : _('Track')}
           </button>
         </div>

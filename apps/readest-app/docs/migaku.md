@@ -18,14 +18,17 @@ CORS headers and plain `http://` works on iOS. The web build would need CORS.
 
 | Mark | Meaning |
 | --- | --- |
-| Dotted underline (blue) | Unknown |
-| Double underline (amber) | Learning |
-| Purple tint | Tracked |
-| None | Known, ignored or unresolved |
+| Rose underline | Unknown |
+| Orange underline | Learning, including tracked learning words |
+| Lavender underline | Tracked unknown |
+| Purple paw | Tracked, independent of learning status |
+| No underline | Known, ignored or unresolved |
 
-With **Highlight Instead of Underline** on, unknown and learning words get a
-background tint and tracked words a solid underline. E-ink mode always uses
-black underlines. In vertical text the lines sit on the left, clear of furigana.
+The colors follow Migaku 1.33.0.5. Adjacent words have separate rounded bars.
+A tracked word has one small paw even across a line break or several ruby bases.
+With **Highlight Instead of Underline** on, a light tint replaces the bar.
+E-ink uses dotted, dashed and solid monochrome lines. In vertical text the marks
+sit on the left, clear of furigana.
 
 Select a word to open the dictionary. The **Migaku** row at the top shows its
 status; tap **Unknown**, **Learning**, **Known**, **Ignored** or **Track** to
@@ -36,8 +39,8 @@ change it. When Migaku has several readings, pick one from the list first.
 - `src/plugins/migaku/` holds the plugin: wire format (`protocol.ts`), HTTP
   client (`client.ts`), book text extraction without ruby readings (`text.ts`)
   and the page marks controller (`marks.ts`).
-- Marks use the CSS Custom Highlight API in the section iframe, so they don't
-  change layout, selection or annotations. WebKit paints a highlight on ruby
+- Bars and paws share the reader's SVG overlay without taking taps or changing
+  layout. Background tints use the CSS Custom Highlight API in the section iframe. WebKit paints a highlight on ruby
   base text only inside `<rb>`, so bare base text is wrapped in
   `<rb cfi-skip>`, which leaves CFIs unchanged.
 - Text is analyzed per paragraph in requests of at most 8 KiB, visible
