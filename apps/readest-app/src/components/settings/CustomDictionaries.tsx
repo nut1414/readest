@@ -37,7 +37,11 @@ import { isCustomTranslatorAllowed } from '@/utils/access';
 import { eventDispatcher } from '@/utils/event';
 import { evictProvider, isSystemDictionaryEnabled } from '@/services/dictionaries/registry';
 import { getContextTranslator } from '@/services/dictionaries/providers/contextProvider';
-import { BUILTIN_PROVIDER_IDS } from '@/services/dictionaries/types';
+import {
+  BUILTIN_PROVIDER_IDS,
+  JAPANESE_DICTIONARIES,
+  BUNDLED_JAPANESE_IDS,
+} from '@/services/dictionaries/types';
 import {
   getLookupApps,
   isSystemDictionaryAvailable,
@@ -488,6 +492,12 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
               ? _('Add an OpenAI-compatible translator in Custom Translators to use it.')
               : undefined,
         });
+        continue;
+      }
+      const japanese = JAPANESE_DICTIONARIES.get(id);
+      if (japanese) {
+        if (BUNDLED_JAPANESE_IDS.includes(id))
+          rows.push({ id, label: japanese, kind: 'builtin', badge: _('Offline') });
         continue;
       }
       if (id.startsWith('builtin:')) {
@@ -1157,6 +1167,45 @@ const CustomDictionaries: React.FC<CustomDictionariesProps> = ({ onBack }) => {
         </button>
       </div>
 
+      {BUNDLED_JAPANESE_IDS.length > 0 && (
+        <div className='mt-4 text-sm text-base-content/80'>
+          <p>
+            {_(
+              'JMdict provides Japanese definitions in English. JMnedict covers proper names. Both work offline.',
+            )}
+          </p>
+          <p className='mt-1'>
+            JMdict / JMnedict ©{' '}
+            <a
+              className='underline'
+              href='https://www.edrdg.org/edrdg/licence.html'
+              target='_blank'
+              rel='noreferrer'
+            >
+              Electronic Dictionary Research and Development Group
+            </a>
+            . Reindexed from{' '}
+            <a
+              className='underline'
+              href='https://github.com/scriptin/jmdict-simplified'
+              target='_blank'
+              rel='noreferrer'
+            >
+              jmdict-simplified
+            </a>
+            . Original and reindexed data licensed under{' '}
+            <a
+              className='underline'
+              href='https://creativecommons.org/licenses/by-sa/4.0/'
+              target='_blank'
+              rel='noreferrer'
+            >
+              CC BY-SA 4.0
+            </a>
+            .
+          </p>
+        </div>
+      )}
       <Tips className='mt-4'>
         <li>{_('StarDict bundles need .ifo, .idx, and .dict.dz files (.syn optional).')}</li>
         <li>{_('MDict bundles use .mdx files; companion .mdd and .css files are optional.')}</li>

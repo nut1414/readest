@@ -41,6 +41,27 @@ Select a word to open the dictionary. The **Migaku** row at the top shows its
 status; tap **Unknown**, **Learning**, **Known**, **Ignored** or **Track** to
 change it. When Migaku has several readings, pick one from the list first.
 
+## Offline Japanese dictionaries
+
+The Android and iOS sideload builds include JMdict for Japanese words with
+English definitions and JMnedict for proper names. Select a spelling or kana
+reading in a book. JMdict also checks common conjugations. Both work from the
+first launch without a Migaku account, download or import.
+
+In **Manage Dictionaries**, drag the sources to change their order or switch
+either one off. For local-only dictionary searches, also disable online
+providers such as Wiktionary and Wikipedia. Migaku page analysis is a
+separate network feature.
+
+JMdict and JMnedict © [Electronic Dictionary Research and Development
+Group](https://www.edrdg.org/edrdg/licence.html). The original data and the
+reindexed lookup files are licensed under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+The sideload scripts run `scripts/build-japanese.mjs` after the static export.
+It verifies the SHA-256 hashes of the pinned [jmdict-simplified release](https://github.com/scriptin/jmdict-simplified/releases/tag/3.6.2%2B20261208010459),
+caches both source archives in `.cache/japanese`, and indexes spellings,
+readings, tags and glosses into sorted files under `out/japanese`.
+Use `--reuse-frontend` on the second sideload script to package the same export.
+
 ## How it works
 
 - `src/plugins/migaku/` holds the plugin: wire format (`protocol.ts`), HTTP

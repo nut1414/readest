@@ -39,9 +39,12 @@ if [ ! -x "$android/gradlew" ]; then
 fi
 # Reuse the same static export for a paired iOS and Android release.
 if [ "${1:-}" != "--reuse-frontend" ]; then
-  pnpm build
+  NEXT_PUBLIC_BUNDLED_JAPANESE=1 pnpm build
+  node --max-old-space-size=4096 scripts/build-japanese.mjs
 fi
 test -s out/index.html
+test -s out/japanese/jmdict/index.json
+test -s out/japanese/jmnedict/index.json
 pnpm tauri android build --ci --apk -t aarch64 -c '{"build":{"beforeBuildCommand":""}}'
 apk="$android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
 "$tools/aapt" dump badging "$apk" | grep "^package: name='com.bilingify.readest.migaku'"

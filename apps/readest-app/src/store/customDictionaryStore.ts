@@ -5,7 +5,11 @@ import type {
   ImportedDictionary,
   WebSearchEntry,
 } from '@/services/dictionaries/types';
-import { BUILTIN_PROVIDER_IDS, BUILTIN_WEB_SEARCH_IDS } from '@/services/dictionaries/types';
+import {
+  BUNDLED_JAPANESE_IDS,
+  BUILTIN_PROVIDER_IDS,
+  BUILTIN_WEB_SEARCH_IDS,
+} from '@/services/dictionaries/types';
 import { useSettingsStore } from './settingsStore';
 import { publishReplicaDelete, publishReplicaUpsert } from '@/services/sync/replicaPublish';
 import { DICTIONARY_KIND } from '@/services/sync/adapters/dictionary';
@@ -37,6 +41,7 @@ const BUILTIN_WEB_ORDER = [
 const DEFAULT_DICTIONARY_SETTINGS: DictionarySettings = {
   providerOrder: [
     BUILTIN_PROVIDER_IDS.systemDictionary,
+    ...BUNDLED_JAPANESE_IDS,
     BUILTIN_PROVIDER_IDS.wiktionary,
     BUILTIN_PROVIDER_IDS.wikipedia,
     BUILTIN_PROVIDER_IDS.context,
@@ -48,6 +53,7 @@ const DEFAULT_DICTIONARY_SETTINGS: DictionarySettings = {
     // vice versa) via the settings UI's exclusivity rule. Default off
     // so existing users see no behavior change on upgrade.
     [BUILTIN_PROVIDER_IDS.systemDictionary]: false,
+    ...Object.fromEntries(BUNDLED_JAPANESE_IDS.map((id) => [id, true])),
     [BUILTIN_PROVIDER_IDS.wiktionary]: true,
     [BUILTIN_PROVIDER_IDS.wikipedia]: true,
     // Opt-in: it needs an OpenAI-compatible custom translator and spends
@@ -567,7 +573,19 @@ export const useCustomDictionaryStore = create<DictionaryStoreState>((set, get) 
 
   applyRemoteDictionarySettings: (patch) => {
     set((state) => ({
-      settings: { ...state.settings, ...patch },
+      settings: {
+        ...state.settings,
+        ...patch,
+        ...(patch.providerOrder && { providerOrder: withBundledDictionaries(patch.providerOrder) }),
+        ...(patch.providerEnabled && {
+          providerEnabled: {
+            ...Object.fromEntries(
+              BUNDLED_JAPANESE_IDS.map((id) => [id, state.settings.providerEnabled[id] ?? true]),
+            ),
+            ...patch.providerEnabled,
+          },
+        }),
+      },
     }));
   },
 
@@ -637,10 +655,10 @@ export const useCustomDictionaryStore = create<DictionaryStoreState>((set, get) 
       // built-in web searches added in this release) so existing users see
       // them appear at the end of the list.
       const persistedOrder = persistedSettings.providerOrder.filter(dropTombstoned);
-      const orderSet = new Set(persistedOrder);
-      const merged: string[] = persistedOrder.length
-        ? [...persistedOrder]
-        : [...DEFAULT_DICTIONARY_SETTINGS.providerOrder];
+      const merged = withBundledDictionaries(
+        persistedOrder.length ? persistedOrder : DEFAULT_DICTIONARY_SETTINGS.providerOrder,
+      );
+      const orderSet = new Set(merged);
       for (const id of DEFAULT_DICTIONARY_SETTINGS.providerOrder) {
         if (!orderSet.has(id)) {
           merged.push(id);
@@ -740,3 +758,17 @@ export const useCustomDictionaryStore = create<DictionaryStoreState>((set, get) 
     }
   },
 }));
+
+// Install newly bundled sources once, keeping imported dictionaries and explicit reorders in place.
+function withBundledDictionaries(order: string[]) {
+  const merged = [...order];
+  const position = merged.findIndex(
+    (id) => id === BUILTIN_PROVIDER_IDS.wiktionary || id === BUILTIN_PROVIDER_IDS.wikipedia,
+  );
+  merged.splice(
+    position < 0 ? merged.length : position,
+    0,
+    ...BUNDLED_JAPANESE_IDS.filter((id) => !merged.includes(id)),
+  );
+  return merged;
+}

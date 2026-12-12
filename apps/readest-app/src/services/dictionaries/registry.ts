@@ -19,7 +19,8 @@ import type {
   ImportedDictionary,
   WebSearchEntry,
 } from './types';
-import { BUILTIN_PROVIDER_IDS } from './types';
+import { createJapaneseProvider } from './providers/japaneseProvider';
+import { JAPANESE_DICTIONARIES, BUNDLED_JAPANESE_IDS, BUILTIN_PROVIDER_IDS } from './types';
 import { isSystemDictionarySupported } from './systemDictionary';
 import { wiktionaryProvider } from './providers/wiktionaryProvider';
 import { wikipediaProvider } from './providers/wikipediaProvider';
@@ -49,6 +50,8 @@ interface RegistryArgs {
 }
 
 const builtinFor = (id: string): DictionaryProvider | undefined => {
+  if (BUNDLED_JAPANESE_IDS.includes(id))
+    return createJapaneseProvider(id, JAPANESE_DICTIONARIES.get(id)!);
   if (id === BUILTIN_PROVIDER_IDS.wiktionary) return wiktionaryProvider;
   if (id === BUILTIN_PROVIDER_IDS.wikipedia) return wikipediaProvider;
   if (id === BUILTIN_PROVIDER_IDS.context) return contextProvider;

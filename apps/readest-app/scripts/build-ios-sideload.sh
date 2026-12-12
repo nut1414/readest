@@ -78,9 +78,12 @@ fi
 
 # Reuse the same static export for a paired Android and iOS release.
 if [ "${1:-}" != "--reuse-frontend" ]; then
-  pnpm build
+  NEXT_PUBLIC_BUNDLED_JAPANESE=1 pnpm build
+  node --max-old-space-size=4096 scripts/build-japanese.mjs
 fi
 test -s out/index.html
+test -s out/japanese/jmdict/index.json
+test -s out/japanese/jmnedict/index.json
 # Frontend is built above; skip the Sentry source map upload in beforeBuildCommand.
 CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"beforeBuildCommand":""}}'
 

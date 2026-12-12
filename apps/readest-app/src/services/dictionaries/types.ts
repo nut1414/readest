@@ -269,6 +269,8 @@ export interface DictionarySettings {
 
 /** Stable ids for the built-in providers. */
 export const BUILTIN_PROVIDER_IDS = {
+  jmdict: 'builtin:jmdict',
+  jmnedict: 'builtin:jmnedict',
   wiktionary: 'builtin:wiktionary',
   wikipedia: 'builtin:wikipedia',
   /** AI explanation of the selection in its passage, via a custom LLM translator (#5544). */
@@ -287,6 +289,13 @@ export const BUILTIN_PROVIDER_IDS = {
    */
   systemDictionary: 'builtin:system',
 } as const;
+
+export const JAPANESE_DICTIONARIES = new Map<string, string>([
+  [BUILTIN_PROVIDER_IDS.jmdict, 'JMdict'],
+  [BUILTIN_PROVIDER_IDS.jmnedict, 'JMnedict'],
+]);
+export const BUNDLED_JAPANESE_IDS =
+  process.env['NEXT_PUBLIC_BUNDLED_JAPANESE'] === '1' ? [...JAPANESE_DICTIONARIES.keys()] : [];
 
 export type BuiltinProviderId = (typeof BUILTIN_PROVIDER_IDS)[keyof typeof BUILTIN_PROVIDER_IDS];
 
