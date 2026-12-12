@@ -62,6 +62,7 @@ export function createMarkers(doc: Document, dark: boolean, eink: boolean, under
     const zoom = Number(getComputedStyle(doc.body).zoom) || 1;
     group.setAttribute('transform', `scale(${zoom})`);
   }
+  const pawScale = eink ? 1 : 8 / 9;
   const mono = dark ? '#fff' : '#000';
   function add(
     ranges: Range[],
@@ -84,7 +85,7 @@ export function createMarkers(doc: Document, dark: boolean, eink: boolean, under
       const across = edge + direction * Math.min(1.25, gap / 2);
       const paw =
         tracked && line === longest
-          ? Math.min(9, size * 0.42, end - start, Math.max(5, gap + 3))
+          ? pawScale * Math.min(9, size * 0.42, end - start, Math.max(5, gap + 3))
           : 0;
       // Fit the paw into a break in the line so it needs no extra line height.
       if (paw) {

@@ -219,6 +219,7 @@ describe('Migaku reader overlay', () => {
     const last = bases[1]!;
     const box = bar.getBBox();
     const icon = paw.getBoundingClientRect();
+    expect(icon.width).toBeLessThanOrEqual(8);
     const root = overlay.getBoundingClientRect();
     if (writingMode === 'vertical-rl') {
       expect(box.x).toBeLessThan(first.left);
