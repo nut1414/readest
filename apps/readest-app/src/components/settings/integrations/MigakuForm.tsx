@@ -5,7 +5,12 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useSettingsStore } from '@/store/settingsStore';
 import { eventDispatcher } from '@/utils/event';
 import type { MigakuSettings } from '@/types/settings';
-import { DEFAULT_MIGAKU_SETTINGS, testConnection } from '@/plugins/migaku/client';
+import {
+  DEFAULT_MIGAKU_SETTINGS,
+  MIGAKU_GATEWAY,
+  keyManagementUrl,
+  testConnection,
+} from '@/plugins/migaku/client';
 import SubPageHeader from '../SubPageHeader';
 import { BoxedList, SectionTitle, SettingsSwitchRow } from '../primitives';
 import SelfSignedCertSwitch from './SelfSignedCertSwitch';
@@ -26,7 +31,8 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
   const { envConfig } = useEnv();
   const { settings, setSettings, saveSettings } = useSettingsStore();
   const migaku: MigakuSettings = { ...DEFAULT_MIGAKU_SETTINGS, ...settings.migaku };
-  const [url, setUrl] = useState(migaku.url);
+  const [url, setUrl] = useState(migaku.url || MIGAKU_GATEWAY);
+  const keysUrl = keyManagementUrl(url);
   const [token, setToken] = useState(migaku.token);
   const [language, setLanguage] = useState(migaku.language);
   const [testing, setTesting] = useState(false);
@@ -41,15 +47,10 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
     const cleanUrl = url.trim().replace(/\/+$/u, '');
     const cleanToken = token.trim();
     const cleanLanguage = language.trim().toLowerCase();
-    if (
-      !/^https?:\/\/[^/\s@?#]+[^\s@?#]*$/u.test(cleanUrl) ||
-      !cleanToken ||
-      /\s/u.test(cleanToken) ||
-      !/^[a-z]{2,3}$/u.test(cleanLanguage)
-    ) {
+    if (!keysUrl || !cleanToken || /\s/u.test(cleanToken) || !/^[a-z]{2,3}$/u.test(cleanLanguage)) {
       eventDispatcher.dispatch('toast', {
         type: 'error',
-        message: _('Enter a proxy URL, reader token, and two- or three-letter language code.'),
+        message: _('Enter a proxy URL, API key, and two- or three-letter language code.'),
       });
       return null;
     }
@@ -125,7 +126,7 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
             <input
               id='migaku-url'
               type='url'
-              placeholder='https://migaku-proxy.local'
+              placeholder={MIGAKU_GATEWAY}
               className={inputClass}
               spellCheck='false'
               autoCapitalize='off'
@@ -135,16 +136,28 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
           </div>
           <div className='space-y-1.5'>
             <SectionTitle as='label' htmlFor='migaku-token' className='block'>
-              {_('Reader Token')}
+              {_('API key')}
             </SectionTitle>
             <input
               id='migaku-token'
               type='password'
               className={inputClass}
               autoComplete='off'
+              spellCheck='false'
+              autoCapitalize='off'
               value={token}
               onChange={(e) => setToken(e.target.value)}
             />
+            {keysUrl && (
+              <a
+                href={keysUrl}
+                target='_blank'
+                rel='noopener noreferrer'
+                className='link link-primary inline-block py-1 text-sm'
+              >
+                {_('Manage API keys')}
+              </a>
+            )}
           </div>
           <div className='space-y-1.5'>
             <SectionTitle as='label' htmlFor='migaku-language' className='block'>
@@ -168,7 +181,7 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
               onClick={handleTest}
               className={clsx('btn btn-ghost eink-bordered h-10 min-h-10 rounded-lg px-4 text-sm')}
             >
-              {_('Test Connection')}
+              {testing ? _('Testing…') : _('Test Connection')}
             </button>
             <button
               type='submit'

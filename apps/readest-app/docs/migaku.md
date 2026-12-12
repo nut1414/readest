@@ -6,8 +6,7 @@ with `POST /v1/pages/analyze`, `POST /v1/pages/resolve` and `PATCH /v1/word`.
 
 ## Set up
 
-Settings → Integrations → Language Learning → **Migaku**. Enter the proxy URL,
-the reader token (`migaku-proxy token`) and the Migaku language code (`ja`),
+Settings → Integrations → Language Learning → **Migaku**. Keep the suggested gateway or enter your own proxy URL. Open **Manage API keys**, sign in through Cloudflare Access and create a key for this reader. Paste it in **API key** (existing reader tokens also work), choose the Migaku language code (`ja` for Japanese),
 then **Test Connection** and **Save**. The same page turns the integration and
 its page marks on or off, switches between underline and highlight marks, and
 can accept a self-signed certificate.

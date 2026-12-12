@@ -10,7 +10,12 @@ import {
 } from '@/plugins/migaku/protocol';
 import { markedRanges } from '@/plugins/migaku/marks';
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http';
-import { updateWord } from '@/plugins/migaku/client';
+import {
+  DEFAULT_MIGAKU_SETTINGS,
+  keyManagementUrl,
+  testConnection,
+  updateWord,
+} from '@/plugins/migaku/client';
 import { migakuTransformer } from '@/services/transformers/migaku';
 import { useSettingsStore } from '@/store/settingsStore';
 import type { SystemSettings } from '@/types/settings';
@@ -186,5 +191,23 @@ describe('migaku transformer', () => {
       '<p><ruby><rb cfi-skip="">漢</rb><rt>かん</rt></ruby></p>',
     );
     expect(await run({ enabled: false })).toBe(source);
+  });
+});
+
+describe('Migaku gateway', () => {
+  it('links to key management on the configured proxy without credentials', () => {
+    expect(keyManagementUrl(' https://reader.test/base/ ')).toBe('https://reader.test/base/keys');
+    expect(keyManagementUrl('https://user:pass@reader.test')).toBeNull();
+    expect(keyManagementUrl('javascript:alert(1)')).toBeNull();
+    expect(keyManagementUrl('https://reader.test/?token=secret')).toBeNull();
+  });
+
+  it('explains how to replace rejected credentials without retrying', async () => {
+    const fetch = vi.mocked(tauriFetch).mockResolvedValueOnce(new Response('', { status: 401 }));
+    await expect(
+      testConnection({ ...DEFAULT_MIGAKU_SETTINGS, url: 'https://reader.test', token: 'bad' }),
+    ).rejects.toThrow(/API key/);
+    expect(fetch).toHaveBeenCalledTimes(1);
+    fetch.mockReset();
   });
 });

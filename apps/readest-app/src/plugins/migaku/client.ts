@@ -12,6 +12,14 @@ import {
   type Span,
 } from './protocol';
 
+export const MIGAKU_GATEWAY = 'https://migaku.loopback.observer';
+
+export const keyManagementUrl = (value: string) => {
+  const base = value.trim().replace(/\/+$/u, '');
+  if (!/^https?:\/\/[^/\s@?#\\]+[^\s@?#\\]*$/u.test(base) || !URL.canParse(base)) return null;
+  return base + '/keys';
+};
+
 export const DEFAULT_MIGAKU_SETTINGS: MigakuSettings = {
   enabled: false,
   url: '',
@@ -90,6 +98,12 @@ const request = async (
     if (status === 503 && delay !== undefined) {
       await sleep(delay);
       continue;
+    }
+    if (status === 401) {
+      throw new MigakuError(
+        'Migaku rejected this API key. Check it or create a new one in Manage API keys.',
+        status,
+      );
     }
     throw new MigakuError(`Migaku proxy returned HTTP ${status}`, status);
   }
