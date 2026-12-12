@@ -84,6 +84,13 @@ CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"before
 WORK=$(mktemp -d)
 mkdir "$WORK/Payload"
 cp -R "$APPLE/build/Readest_iOS.xcarchive/Products/Applications/Readest.app" "$WORK/Payload/"
+# Tauri stamps CFBundleVersion, but the generated extensions keep a 1.0
+# marketing version. Match the app in the unsigned copy before sideload signing.
+APP="$WORK/Payload/Readest.app"
+MARKETING_VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
+for extension in "$APP"/PlugIns/*.appex; do
+  plutil -replace CFBundleShortVersionString -string "$MARKETING_VERSION" "$extension/Info.plist"
+done
 (cd "$WORK" && zip -qry app.ipa Payload)
 mkdir -p "$(dirname "$OUT")"
 mv "$WORK/app.ipa" "$OUT"
