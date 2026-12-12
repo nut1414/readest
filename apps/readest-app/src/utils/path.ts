@@ -71,7 +71,7 @@ export const getDirPath = (filePath: string) => {
  * group. Backslashes are normalized, so Windows paths derive the same names.
  */
 export const getFolderImportGroupName = (filePath: string, basePath: string) => {
-  const rootPath = getDirPath(basePath);
+  const rootPath = getDirPath(basePath.replace(/[\\/]+$/, ''));
   return getDirPath(filePath).replace(rootPath, '').replace(/^\//, '');
 };
 

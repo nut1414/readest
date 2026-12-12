@@ -139,3 +139,54 @@ describe('Import-from-Folder dialog: watched folders pane', () => {
     expect(props.onConfirm).toHaveBeenCalledWith(expect.objectContaining({ flatten: true }));
   });
 });
+
+it('requires a second action to clear a nested import and lets the reader back out', () => {
+  const books = [
+    { hash: 'one', title: 'Volume 1', filePath: '/Books/LN/01.epub' },
+  ] as import('@/types/book').Book[];
+  const child = { path: '/Books/LN', books, children: [] };
+  const tree = { path: '', books, children: [{ path: '/Books', books, children: [child] }] };
+  const onClearInPlace = vi.fn().mockResolvedValue(undefined);
+  setup({ inPlaceFolders: tree, onClearInPlace, watchedFolders: [] });
+  fireEvent.click(screen.getByText('In-place imports'));
+  expect(screen.getByText('Clear all imports')).toBeTruthy();
+  fireEvent.click(screen.getByText('Books'));
+  fireEvent.click(screen.getByText('LN'));
+  expect(screen.getByText('Volume 1')).toBeTruthy();
+  fireEvent.click(screen.getByText('Clear this folder'));
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(onClearInPlace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Clear this folder'));
+  fireEvent.click(screen.getByText('Clear imports'));
+  expect(onClearInPlace).toHaveBeenCalledWith(child);
+});
+
+it('confirms all roots together and never fires a fresh import while clearing', () => {
+  const tree = {
+    path: '',
+    books: [],
+    children: WATCHED.map(({ path }) => ({ path, books: [], children: [] })),
+  };
+  const onClearInPlace = vi.fn().mockResolvedValue(undefined);
+  const { props } = setup({ inPlaceFolders: tree, onClearInPlace });
+  fireEvent.click(screen.getByText('In-place imports'));
+  fireEvent.click(screen.getByText('Clear all imports'));
+  expect(onClearInPlace).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Clear imports'));
+  expect(onClearInPlace).toHaveBeenCalledWith(tree);
+  expect(props.onConfirm).not.toHaveBeenCalled();
+});
+
+it('requires explicit consent to regroup books that have already been imported', () => {
+  const { props } = setup({ isRegisteredExternalRoot: () => true });
+  const regroup = screen
+    .getByText('Apply structure to existing books')
+    .closest('label')!
+    .querySelector('input')!;
+  expect(regroup.checked).toBe(false);
+  fireEvent.click(regroup);
+  fireEvent.click(screen.getByText('OK'));
+  expect(props.onConfirm).toHaveBeenCalledWith(
+    expect.objectContaining({ regroupExisting: true, flatten: false }),
+  );
+});

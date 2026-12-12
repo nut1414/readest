@@ -676,3 +676,26 @@ describe('ingestFile', () => {
     expect(transferManager.queueUpload).not.toHaveBeenCalled();
   });
 });
+
+test('explicit folder rebuild updates an in-place group without another upload or parse', async () => {
+  const deps = makeDeps({ externalLibraryFolders: ['/Books'], isLoggedIn: true });
+  const file = '/Books/LN/JP/物語/05/01.epub';
+  const existing = makeBook({ filePath: file, groupName: 'Manual' });
+  const lookupIndex = { byFilePath: new Map([[file, existing]]) } as Parameters<
+    typeof ingestFile
+  >[0]['lookupIndex'];
+  const result = await ingestFile(
+    {
+      file,
+      books: [existing],
+      lookupIndex,
+      groupId: 'nested',
+      groupName: 'Books/LN/JP/物語/05',
+      regroupExisting: true,
+    },
+    deps,
+  );
+  expect(result?.groupName).toBe('Books/LN/JP/物語/05');
+  expect(result?.groupUpdatedAt).toBeGreaterThan(2000);
+  expect(deps.importBook).not.toHaveBeenCalled();
+});

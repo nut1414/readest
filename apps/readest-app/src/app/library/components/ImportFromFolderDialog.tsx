@@ -8,6 +8,8 @@ import { getFilename } from '@/utils/path';
 import Dialog from '@/components/Dialog';
 import BoxedList from '@/components/settings/primitives/BoxedList';
 import NavigationRow from '@/components/settings/primitives/NavigationRow';
+import type { InPlaceFolder } from '@/services/inPlaceFolders';
+import InPlaceFoldersPane from './InPlaceFoldersPane';
 import WatchedFoldersPane, { type WatchedFolder } from './WatchedFoldersPane';
 
 /**
@@ -56,12 +58,13 @@ export interface ImportFromFolderResult {
    */
   minSizeKB: number;
   /**
-   * When `false` (default), each first-level subfolder under
+   * When `false` (default), each level under
    * {@link directory} becomes its own library group, mirroring the
    * folder structure. When `true`, every matching file is dropped
    * directly into the library root without creating any groups.
    */
   flatten: boolean;
+  regroupExisting?: boolean;
   /**
    * When `true`, register the directory as an external library folder
    * (`settings.externalLibraryFolders`) and import its books in place
@@ -137,6 +140,8 @@ interface ImportFromFolderDialogProps {
    * sub-page; an empty list (the default) hides its entry row entirely.
    */
   watchedFolders?: WatchedFolder[];
+  inPlaceFolders?: InPlaceFolder;
+  onClearInPlace?: (folder: InPlaceFolder) => Promise<void>;
   /**
    * Stop auto-importing from `path`. Applied immediately by the caller, not on
    * OK — the sub-page manages folders other than the one being imported, and
@@ -181,6 +186,8 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
   initialAutoImport = false,
   isRegisteredExternalRoot,
   watchedFolders = [],
+  inPlaceFolders,
+  onClearInPlace,
   onUnwatchFolder,
   onSetWatchedFolderFlatten,
   onPickDirectory,
@@ -231,6 +238,17 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
   // the folders already opted into auto-import.
   const [view, setView] = useState<'import' | 'watched'>('import');
 
+  const [regroupExisting, setRegroupExisting] = useState(false);
+  const [stack, setStack] = useState<InPlaceFolder[]>([]);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const current = stack.at(-1);
+  const back = () => {
+    if (busy) return;
+    if (confirming) setConfirming(false);
+    else setStack((prev) => prev.slice(0, -1));
+  };
+
   const isRegisteredRoot = !!directory && (isRegisteredExternalRoot?.(directory) ?? false);
   const readInPlace = readInPlaceChoice ?? (isRegisteredRoot || initialReadInPlace);
   const effectiveAutoImport = readInPlace && autoImport;
@@ -251,11 +269,12 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
     onConfirm: () => {
       // Block the Enter shortcut while a folder pick is in flight so
       // we don't dispatch a confirm with a stale directory.
-      if (picking || view !== 'import') return;
+      if (picking || current || view !== 'import') return;
       handleConfirm();
     },
     onCancel: () => {
       if (picking) return;
+      if (current) return back();
       // Android Back leaves the sub-page instead of the whole dialog (our
       // handler consumes the event before <Dialog>'s own listener sees it).
       if (view !== 'import') {
@@ -284,6 +303,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
     try {
       const picked = await onPickDirectory();
       if (picked) {
+        if (!isCurrentDirectory(picked)) setRegroupExisting(false);
         setDirectory(picked);
         // Keep an explicit read-in-place choice made in this dialog:
         // picking a folder must not silently drop it (#7519). An explicit
@@ -322,6 +342,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
       flatten: folderMode === 'flatten',
       readInPlace,
       autoImport: effectiveAutoImport,
+      ...(readInPlace && isRegisteredRoot && regroupExisting && { regroupExisting: true }),
     });
   };
 
@@ -330,6 +351,35 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
   // The sub-page swaps out the dialog's body only: <Dialog> stays the root
   // element of both branches, so switching views doesn't remount it (no
   // replayed open animation, no lost scroll position on the way back).
+  if (current && onClearInPlace) {
+    return (
+      <Dialog
+        isOpen
+        title={_('Import Books')}
+        onClose={back}
+        boxClassName={DIALOG_BOX_CLASS}
+        contentClassName='px-6! py-2!'
+      >
+        <InPlaceFoldersPane
+          folder={current}
+          onOpen={(node) => setStack([...stack, node])}
+          onBack={back}
+          confirming={confirming}
+          busy={busy}
+          onClear={() => {
+            if (!confirming) return setConfirming(true);
+            setBusy(true);
+            void onClearInPlace(current).finally(() => {
+              setBusy(false);
+              setConfirming(false);
+              setStack([]);
+            });
+          }}
+        />
+      </Dialog>
+    );
+  }
+
   if (view === 'watched') {
     return (
       <Dialog
@@ -368,6 +418,15 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
       contentClassName='px-6! py-2!'
     >
       <div className='flex flex-col gap-4 pt-2'>
+        {!!inPlaceFolders?.children.length && onClearInPlace && (
+          <BoxedList>
+            <NavigationRow
+              title={_('In-place imports')}
+              status={_('{{count}} book(s)', { count: inPlaceFolders.books.length })}
+              onClick={() => setStack([inPlaceFolders])}
+            />
+          </BoxedList>
+        )}
         {/* Directory row — clickable input that pops the native folder
             picker. We render it as a real <button> so screen readers and
             keyboard navigation work, but style it as an input row so the
@@ -538,7 +597,7 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
             <span className='select-none'>
               <span className='block'>{_('Create groups from subfolders')}</span>
               <span className='text-base-content/60 block text-xs'>
-                {_('Each first-level subfolder becomes a library group.')}
+                {_('Keep the selected folder and every nested subfolder as groups.')}
               </span>
             </span>
           </label>
@@ -564,6 +623,22 @@ const ImportFromFolderDialog: React.FC<ImportFromFolderDialogProps> = ({
           </label>
         </div>
 
+        {readInPlace && isRegisteredRoot && (
+          <label className='flex cursor-pointer items-start gap-2 px-1 text-sm'>
+            <input
+              type='checkbox'
+              className='checkbox checkbox-sm mt-0.5'
+              checked={regroupExisting}
+              onChange={(e) => setRegroupExisting(e.target.checked)}
+            />
+            <span>
+              {_('Apply structure to existing books')}
+              <span className='text-base-content/60 block text-xs'>
+                {_('Replace manual groups for matching in-place books on this import.')}
+              </span>
+            </span>
+          </label>
+        )}
         {/* Entry point to the watched-folders sub-page. Hidden until at least
             one folder is watched — there is nothing to manage before that. */}
         {watchedFolders.length > 0 && (

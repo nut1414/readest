@@ -53,10 +53,25 @@ export async function saveLibraryBooks(
   // tombstones), but it must never silently drop a book that exists on disk.
   // This stops a stale or partially-loaded in-memory library (e.g. the
   // cold-start "Open with" race) from wiping library.json. Deliberate removals
-  // must go through `{ replace: true }`.
-  const existing = await safeLoadJSON<Book[]>(fs, getLibraryFilename(), 'Books', []);
+  // require explicit replacement or confirmed in-place paths.
+  const existing = await safeLoadJSON<Book[] | null>(
+    fs,
+    getLibraryFilename(),
+    'Books',
+    options?.forgetInPlace ? null : [],
+  );
+  if (!existing) throw new Error('Cannot read the library before clearing imports');
   const merged = new Map<string, Book>();
-  for (const book of existing) merged.set(book.hash, book);
+  for (const book of existing) {
+    // Clearing a folder must preserve unrelated rows added by other windows.
+    if (
+      !book.deletedAt &&
+      book.filePath &&
+      options?.forgetInPlace?.get(book.hash) === book.filePath
+    )
+      continue;
+    merged.set(book.hash, book);
+  }
   for (const book of incoming) merged.set(book.hash, book); // incoming wins per hash
   await safeSaveJSON(fs, getLibraryFilename(), 'Books', Array.from(merged.values()));
 }

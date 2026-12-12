@@ -33,6 +33,8 @@ export interface IngestFileOptions {
   /** Collection to place the book in. */
   groupId?: string;
   groupName?: string;
+  /** Explicit manual folder import only. Scans preserve manual grouping. */
+  regroupExisting?: boolean;
   /** Tag parsed from a Send-to-Readest email subject (`#scifi`). */
   subjectTag?: string;
   /** Upload to the cloud even when the user has turned off book sync. */
@@ -168,7 +170,7 @@ export async function ingestFile(
   // In-place re-import fast path. When the source file lives under one of
   // the user's registered external library folders and the byFilePath index
   // already knows about it, skip importBook entirely and return the existing
-  // library entry verbatim. No fs.openFile, no native parser, no partialMD5,
+  // library entry unchanged unless explicitly regrouping. No fs.openFile, no native parser, no partialMD5,
   // no timestamp / cover / config writes — and crucially no downstream group
   // / tag / upload logic, so a re-scan can't silently rewrite library sort
   // order or clobber a manual GroupingModal assignment via a path-derived
@@ -198,6 +200,16 @@ export async function ingestFile(
     const key = normalizeFilePathForIndex(opts.file, appService.osPlatform);
     const existing = key ? opts.lookupIndex.byFilePath.get(key) : undefined;
     if (existing) {
+      if (opts.regroupExisting && opts.groupId !== undefined && existing.groupId !== opts.groupId) {
+        const now = Date.now();
+        return {
+          ...existing,
+          groupId: opts.groupId,
+          groupName: opts.groupName,
+          updatedAt: now,
+          groupUpdatedAt: now,
+        };
+      }
       return existing;
     }
   }

@@ -29,6 +29,12 @@ import { navigateToLibrary, navigateToReader } from '@/utils/nav';
 import { splitLibraryOpenIds } from '@/utils/audiobook';
 import { listFormater, markBookDeleted } from '@/utils/book';
 import { getImportErrorMessage } from '@/services/errors';
+import {
+  confirmedInPlacePaths,
+  inPlaceTree,
+  disconnectFolder,
+  type InPlaceFolder,
+} from '@/services/inPlaceFolders';
 import { ingestFile } from '@/services/ingestService';
 import { saveBookMetadataEdit } from '@/services/bookMetadataEdit';
 import { eventDispatcher } from '@/utils/event';
@@ -953,7 +959,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const importBooks = (
     files: SelectedFile[],
     groupId?: string,
-    options: { silent?: boolean; skipped?: string[] } = {},
+    options: { silent?: boolean; skipped?: string[]; regroupExisting?: boolean } = {},
   ): Promise<{ failedPaths: string[]; importedCount: number }> =>
     // Whole runs are serialized (see enqueueImportRun); the lookup index is
     // built inside the run so a queued run sees everything the previous one
@@ -963,7 +969,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   const importBooksRun = async (
     files: SelectedFile[],
     groupId?: string,
-    options: { silent?: boolean; skipped?: string[] } = {},
+    options: { silent?: boolean; skipped?: string[]; regroupExisting?: boolean } = {},
   ): Promise<{ failedPaths: string[]; importedCount: number }> => {
     setLoading(true);
     const { library } = useLibraryStore.getState();
@@ -1069,6 +1075,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
             file,
             books: library,
             lookupIndex,
+            regroupExisting: options.regroupExisting,
             groupId: resolvedGroupId,
             groupName: resolvedGroupName,
           },
@@ -1156,66 +1163,69 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
    * toast), and `importBooks` runs only when genuinely-new files exist (its
    * success toast then fires).
    */
-  const autoImportFromWatchedFolders = async (folders: string[]) => {
-    if (!appService || loading) return;
-    const { library } = useLibraryStore.getState();
-    const osPlatform = appService.osPlatform;
-    // Known local source paths — live AND soft-deleted (files the user deleted
-    // but whose in-place source is still on disk), plus paths that already failed
-    // to import this session — so we neither resurrect a deleted book nor
-    // re-parse/re-toast a bad file on every focus.
-    const existingPaths = collectKnownSourcePaths(library, osPlatform);
-    for (const key of autoImportFailedPathsRef.current) existingPaths.add(key);
-    const newFiles: SelectedFile[] = [];
-    // Read from the live store: the scan that follows a dialog import can run
-    // before this closure sees the formats that import just recorded.
-    const formatsByFolder = useSettingsStore.getState().settings.autoImportFolderFormats;
-    for (const folder of folders) {
-      try {
-        const watchedExts = getWatchedFolderExtensions(folder, formatsByFolder);
-        if (!autoImportGrantedFoldersRef.current.has(folder)) {
-          await appService.allowPathsInScopes?.([folder], true);
-          autoImportGrantedFoldersRef.current.add(folder);
+  const autoImportFromWatchedFolders = (folders: string[]) =>
+    enqueueImportRun(async () => {
+      if (!appService || loading) return;
+      const { library } = useLibraryStore.getState();
+      const osPlatform = appService.osPlatform;
+      // Known local source paths — live AND soft-deleted (files the user deleted
+      // but whose in-place source is still on disk), plus paths that already failed
+      // to import this session — so we neither resurrect a deleted book nor
+      // re-parse/re-toast a bad file on every focus.
+      const existingPaths = collectKnownSourcePaths(library, osPlatform);
+      for (const key of autoImportFailedPathsRef.current) existingPaths.add(key);
+      const newFiles: SelectedFile[] = [];
+      // Read from the live store: the scan that follows a dialog import can run
+      // before this closure sees the formats that import just recorded.
+      const formatsByFolder = useSettingsStore.getState().settings.autoImportFolderFormats;
+      for (const folder of folders) {
+        // A queued focus scan may have been scheduled before the folder was cleared.
+        if (!useSettingsStore.getState().settings.autoImportFolders?.includes(folder)) continue;
+        try {
+          const watchedExts = getWatchedFolderExtensions(folder, formatsByFolder);
+          if (!autoImportGrantedFoldersRef.current.has(folder)) {
+            await appService.allowPathsInScopes?.([folder], true);
+            autoImportGrantedFoldersRef.current.add(folder);
+          }
+          const items = await appService.readDirectory(folder, 'None', watchedExts);
+          const entries = items
+            .filter((item) => !isInHiddenDir(item.path))
+            .map((item) => ({
+              fullPath: joinScannedPath(folder, item.path),
+              size: item.size,
+            }));
+          const fresh = selectNewImportableFiles(entries, {
+            extensions: watchedExts,
+            minSizeBytes: AUTO_IMPORT_MIN_SIZE_BYTES,
+            existingPaths,
+            osPlatform,
+          });
+          // Reproduce the folder's own "Folder Structure" choice: unless it was
+          // imported flat, each file carries the watched folder as `basePath` so
+          // `importBooks` seats the book in the group its subfolder implies —
+          // the same group the folder's initial import used (issue #5423).
+          newFiles.push(
+            ...toWatchedFolderImports(folder, fresh, isFlattenedAutoImportFolder(folder)),
+          );
+          for (const entry of fresh) {
+            // Prevent the same file matching again via a later overlapping folder.
+            const key = normalizeFilePathForIndex(entry.fullPath, osPlatform);
+            if (key) existingPaths.add(key);
+          }
+        } catch (e) {
+          // One unreadable/temporarily-missing folder must not abort the others
+          // or nag the user (unlike the manual path, which nudges a re-pick).
+          console.error('Auto-import: failed to scan folder', folder, e);
         }
-        const items = await appService.readDirectory(folder, 'None', watchedExts);
-        const entries = items
-          .filter((item) => !isInHiddenDir(item.path))
-          .map((item) => ({
-            fullPath: joinScannedPath(folder, item.path),
-            size: item.size,
-          }));
-        const fresh = selectNewImportableFiles(entries, {
-          extensions: watchedExts,
-          minSizeBytes: AUTO_IMPORT_MIN_SIZE_BYTES,
-          existingPaths,
-          osPlatform,
-        });
-        // Reproduce the folder's own "Folder Structure" choice: unless it was
-        // imported flat, each file carries the watched folder as `basePath` so
-        // `importBooks` seats the book in the group its subfolder implies —
-        // the same group the folder's initial import used (issue #5423).
-        newFiles.push(
-          ...toWatchedFolderImports(folder, fresh, isFlattenedAutoImportFolder(folder)),
-        );
-        for (const entry of fresh) {
-          // Prevent the same file matching again via a later overlapping folder.
-          const key = normalizeFilePathForIndex(entry.fullPath, osPlatform);
-          if (key) existingPaths.add(key);
+      }
+      if (newFiles.length > 0) {
+        const { failedPaths } = await importBooksRun(newFiles, undefined, { silent: true });
+        for (const p of failedPaths) {
+          const key = normalizeFilePathForIndex(p, osPlatform);
+          if (key) autoImportFailedPathsRef.current.add(key);
         }
-      } catch (e) {
-        // One unreadable/temporarily-missing folder must not abort the others
-        // or nag the user (unlike the manual path, which nudges a re-pick).
-        console.error('Auto-import: failed to scan folder', folder, e);
       }
-    }
-    if (newFiles.length > 0) {
-      const { failedPaths } = await importBooks(newFiles, undefined, { silent: true });
-      for (const p of failedPaths) {
-        const key = normalizeFilePathForIndex(p, osPlatform);
-        if (key) autoImportFailedPathsRef.current.add(key);
-      }
-    }
-  };
+    });
 
   // Local-folder counterpart of useLibraryFileSync: re-scan the folders the
   // user opted into auto-import (a subset of externalLibraryFolders, chosen
@@ -1599,14 +1609,6 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
   };
 
   /**
-   * `true` when auto-imports from `directory` should go straight to the library
-   * root because the user imported it with "Import all into library". Read from
-   * the live store: the scan runs long after the dialog wrote the setting, and
-   * the component closure can still hold the pre-write snapshot. A folder
-   * watched before this list existed isn't in it and therefore keeps the
-   * dialog's default, "Create groups from subfolders".
-   */
-  /**
    * The watched folders as the Import-from-Folder dialog's management sub-page
    * wants them. Derived from `settings` (not the store snapshot) so removing or
    * re-pointing a folder re-renders the list immediately.
@@ -1618,6 +1620,90 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     ),
   }));
 
+  const inPlaceFolders = React.useMemo(
+    () =>
+      importFromFolderState && libraryLoaded
+        ? inPlaceTree(libraryBooks, settings, appService?.osPlatform)
+        : undefined,
+    [importFromFolderState, libraryLoaded, libraryBooks, settings, appService?.osPlatform],
+  );
+
+  const clearInPlace = (folder: InPlaceFolder) =>
+    enqueueImportRun(async () => {
+      if (!appService) return;
+      const state = useLibraryStore.getState();
+      const before = useSettingsStore.getState().settings;
+      // The dialog shows a snapshot. Never include new arrivals in an earlier confirmation.
+      const live = inPlaceTree(state.library, before, appService.osPlatform);
+      const findFolder = (node: InPlaceFolder): InPlaceFolder | undefined => {
+        if (node.path === folder.path) return node;
+        for (const child of node.children) {
+          const found = findFolder(child);
+          if (found) return found;
+        }
+        return undefined;
+      };
+      const target = findFolder(live);
+      const reviewed = new Map(folder.books.map((book) => [book.hash, book.filePath!]));
+      const matches =
+        (paths: Map<string, string>) => (book: Pick<Book, 'hash' | 'filePath' | 'deletedAt'>) =>
+          !book.deletedAt && !!book.filePath && paths.get(book.hash) === book.filePath;
+      if (
+        state.isSyncing ||
+        state.isPullingLibrary ||
+        !target ||
+        target.books.length !== reviewed.size ||
+        !target.books.every(matches(reviewed))
+      ) {
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: _('The library is changing. Review the folder and try again.'),
+        });
+        return;
+      }
+      const next = disconnectFolder(before, folder.path, appService.osPlatform);
+      try {
+        const paths = await confirmedInPlacePaths(
+          state.library.filter(matches(reviewed)),
+          appService.exists.bind(appService),
+        );
+        await saveSettings(envConfig, next);
+        try {
+          if (paths.size)
+            await appService.saveLibraryBooks([], { forgetInPlace: paths, throwOnFailure: true });
+        } catch (error) {
+          await saveSettings(envConfig, before);
+          throw error;
+        }
+        setSettings(next);
+        const latest = useLibraryStore.getState();
+        const cleared = matches(paths);
+        setLibrary(latest.library.filter((book) => !cleared(book)));
+        latest.setSelectedBooks(latest.getSelectedBooks().filter((hash) => !paths.has(hash)));
+        for (const hash of paths.keys()) clearBookData(hash);
+        setImportFromFolderState(null);
+        if (currentGroupPath && !getGroupName(searchParams?.get('group') || ''))
+          handleLibraryNavigation('');
+        eventDispatcher.dispatch('toast', {
+          type: 'success',
+          message: _('Cleared {{count}} in-place book(s)', { count: paths.size }),
+        });
+      } catch {
+        eventDispatcher.dispatch('toast', {
+          type: 'error',
+          message: _('Could not clear imports. Check storage access and try again.'),
+        });
+      }
+    });
+
+  /**
+   * `true` when auto-imports from `directory` should go straight to the library
+   * root because the user imported it with "Import all into library". Read from
+   * the live store: the scan runs long after the dialog wrote the setting, and
+   * the component closure can still hold the pre-write snapshot. A folder
+   * watched before this list existed isn't in it and therefore keeps the
+   * dialog's default, "Create groups from subfolders".
+   */
   const isFlattenedAutoImportFolder = (directory: string): boolean => {
     const target = normalizeRoot(directory);
     if (!target) return false;
@@ -1872,7 +1958,7 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
     // derives nested groupNames from each file's basePath.
     const targetGroupId = result.flatten ? searchParams?.get('group') || '' : undefined;
     // Awaited, so a drop waiting on its folders waits for the books too.
-    await importBooks(toImportFiles, targetGroupId);
+    await importBooks(toImportFiles, targetGroupId, { regroupExisting: result.regroupExisting });
   };
 
   const handleSetSelectMode = (selectMode: boolean) => {
@@ -2237,6 +2323,8 @@ const LibraryPageContent = ({ searchParams }: { searchParams: ReadonlyURLSearchP
           initialReadInPlace={importFromFolderState.initialReadInPlace}
           initialAutoImport={importFromFolderState.initialAutoImport}
           isRegisteredExternalRoot={isRegisteredExternalRoot}
+          inPlaceFolders={inPlaceFolders}
+          onClearInPlace={clearInPlace}
           watchedFolders={watchedFolders}
           onUnwatchFolder={(path) => void setAutoImportFolder(path, false, false)}
           onSetWatchedFolderFlatten={(path, flatten) =>
