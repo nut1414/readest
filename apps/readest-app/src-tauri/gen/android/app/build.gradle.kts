@@ -16,6 +16,11 @@ val tauriProperties = Properties().apply {
 }
 
 android {
+    // A locally signed build can coexist with the official app and its library.
+    if (project.findProperty("migakuSideload") == "true") {
+        defaultConfig.applicationIdSuffix = ".migaku"
+        sourceSets["release"].res.srcDir(rootProject.file("../../../scripts/android-migaku/res"))
+    }
     compileSdk = 36
     namespace = "com.bilingify.readest"
     if (project.findProperty("penFlavor") == "booxPen") {

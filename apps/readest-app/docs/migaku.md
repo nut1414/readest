@@ -30,6 +30,13 @@ With **Highlight Instead of Underline** on, a light tint replaces the bar.
 E-ink uses dotted, dashed and solid monochrome lines. In vertical text the marks
 sit on the left, clear of furigana.
 
+In **Page marks**, turn unknown and learning bars on or off independently.
+**Tracked words only** filters both bars and highlights. **Tracking paw** can be
+off, small, default or large. To see only paws, turn off both kinds of bars.
+**Underline weight** adjusts the stroke. Turn **Analyze ahead** off to send
+only paragraphs intersecting the current page. With both bars and the paw off,
+the reader skips automatic page analysis.
+
 Select a word to open the dictionary. The **Migaku** row at the top shows its
 status; tap **Unknown**, **Learning**, **Known**, **Ignored** or **Track** to
 change it. When Migaku has several readings, pick one from the list first.
@@ -47,7 +54,31 @@ change it. When Migaku has several readings, pick one from the list first.
   paragraphs first and then about 8 KiB of lookahead. Results are cached by
   paragraph text for 10 minutes and dropped after a status change.
 
-## Sideload build
+## Folder imports
+
+In **Import Books → Import from folder**, select **Read books in place** and
+**Create groups from subfolders**. View the library grouped by **Groups** to
+browse the folder hierarchy. For example, a volume in
+`Books/LN/JP/Series/05` keeps all five levels. When re-importing a registered
+folder, **Apply structure to existing books** replaces manual grouping for
+matching files. Leave it off to keep your existing groups.
+
+Open **In-place imports** in the same dialog to browse by source path, even
+for books imported flat. **Clear this folder** includes all its subfolders.
+**Clear all imports** covers every registered in-place folder. Review the
+count and confirm. This removes local library entries and disconnects the
+selected roots. It stops overlapping watches, including any watched parent.
+Original files, copied books, notes and cloud copies are preserved. A future
+sync can restore synced entries.
+
+## Sideload builds
+
+On Android, `scripts/build-android-sideload.sh` builds a signed ARM64 APK
+into `dist/`. Use JDK 21 and set `ANDROID_HOME` to an Android SDK with platform
+36, build tools 36.0.0 and NDK 28.2.13676358. The package
+`com.bilingify.readest.migaku` has its own library and can be installed alongside
+Readest. Keep the private signing files in `~/.android/readest-migaku/` secure
+and backed up to sign future updates with the same key.
 
 `scripts/build-ios-sideload.sh` builds an unsigned IPA into `dist/` at the repo
 root. Sign and install it with Sideloadly or AltStore.
