@@ -80,7 +80,10 @@ const firstPast = (
     const node = nodes[i]!;
     if (node.parentElement?.closest('.translation-source-hidden'))
       return { node, offset: undefined };
-    const start = node === caret.node ? caret.offset : 0;
+    // WebKit can put the caret after the last character when the probe
+    // lands above the text in a line with ruby. Check that character too
+    // so removing the hints keeps this line anchored if it clears the edge.
+    const start = node === caret.node ? Math.max(0, caret.offset - 1) : 0;
     for (let o = start; o < node.length && budget > 0; o++, budget--) {
       const rect = charRect(node, o);
       if (hasBox(rect) && into(rect) > edge) return { node, offset: offset + o };

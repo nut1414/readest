@@ -213,8 +213,9 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
             <input
               id='migaku-url'
               type='url'
+              dir='ltr'
               placeholder={MIGAKU_GATEWAY}
-              className={inputClass}
+              className={`${inputClass} rtl:text-right`}
               spellCheck='false'
               autoCapitalize='off'
               value={url}
@@ -228,7 +229,8 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
             <input
               id='migaku-token'
               type='password'
-              className={inputClass}
+              dir='ltr'
+              className={`${inputClass} rtl:text-right`}
               autoComplete='off'
               spellCheck='false'
               autoCapitalize='off'
