@@ -114,4 +114,27 @@ Readest. Keep the private signing files in `~/.android/readest-migaku/` secure
 and backed up to sign future updates with the same key.
 
 `scripts/build-ios-sideload.sh` builds an unsigned IPA into `dist/` at the repo
-root. Sign and install it with Sideloadly or AltStore.
+root. To release a new iOS build of the same upstream version, set
+`IOS_BUILD_NUMBER` to a higher integer when building and checking the IPA.
+The default is 1. Keep ReadestWidget and ShareExtension when signing in Feather, Sideloadly
+or AltStore.
+
+### Feather release check
+
+After packaging, use the Feather skill to validate the device IPA against the
+[shared source](https://feather.loopback.observer/repo.json). Run this dry check
+from the repository root on the Mac with Python 3.11 or newer.
+
+```sh
+version=$(node -p "require('./apps/readest-app/package.json').version")
+python3 "$HOME/.agents/skills/feather/scripts/feather.py" \
+  "dist/Readest-Migaku-$version-build${IOS_BUILD_NUMBER:-1}-unsigned.ipa" \
+  --icon data/icons/readest-book.png --name "Readest Migaku" \
+  --description "Read EPUB books with Migaku word tracking, offline Japanese definitions and proper names from JMdict and JMnedict."
+```
+
+Feather downloads are public and persistent. Only add `--publish` when a public
+Feather release is explicitly requested and the bundled configuration has been
+checked for secrets. The helper merges by bundle ID and verifies the download.
+Keep existing apps and versions in the shared source. A new build with changed
+bytes needs a higher version or build number across the app and both extensions.

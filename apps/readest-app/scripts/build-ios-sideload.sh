@@ -9,7 +9,14 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 VERSION=$(node -p "require('./package.json').version")
 APPLE=src-tauri/gen/apple
-OUT=../../dist/Readest-Migaku-$VERSION-unsigned.ipa
+# Upstream may ship several fixes without changing the marketing version.
+# Increment this independently for each published iOS revision.
+IOS_BUILD_NUMBER=${IOS_BUILD_NUMBER:-1}
+if ! [[ "$IOS_BUILD_NUMBER" =~ ^[1-9][0-9]{0,3}$ ]]; then
+  echo "IOS_BUILD_NUMBER must be a positive integer up to 9999" >&2
+  exit 1
+fi
+OUT=../../dist/Readest-Migaku-$VERSION-build$IOS_BUILD_NUMBER-unsigned.ipa
 
 rustup target add aarch64-apple-ios >/dev/null
 
@@ -91,11 +98,14 @@ CI=true pnpm tauri ios build --ci --no-sign --archive-only -c '{"build":{"before
 WORK=$(mktemp -d)
 mkdir "$WORK/Payload"
 cp -R "$APPLE/build/Readest_iOS.xcarchive/Products/Applications/Readest.app" "$WORK/Payload/"
-# Tauri stamps CFBundleVersion, but the generated extensions keep a 1.0
-# marketing version. Match the app in the unsigned copy before sideload signing.
+# Match both versions in the unsigned copy before sideload signing.
 APP="$WORK/Payload/Readest.app"
 MARKETING_VERSION=$(plutil -extract CFBundleShortVersionString raw "$APP/Info.plist")
+plutil -replace CFBundleVersion -string "$IOS_BUILD_NUMBER" "$APP/Info.plist"
+test -f "$APP/PlugIns/ReadestWidget.appex/Info.plist"
+test -f "$APP/PlugIns/ShareExtension.appex/Info.plist"
 for extension in "$APP"/PlugIns/*.appex; do
+  plutil -replace CFBundleVersion -string "$IOS_BUILD_NUMBER" "$extension/Info.plist"
   plutil -replace CFBundleShortVersionString -string "$MARKETING_VERSION" "$extension/Info.plist"
 done
 (cd "$WORK" && zip -qry app.ipa Payload)
