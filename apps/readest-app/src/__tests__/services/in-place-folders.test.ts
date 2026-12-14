@@ -55,6 +55,14 @@ describe('in-place library management', () => {
       autoImportFolderFormats: {},
     });
   });
+  it('clears the confirmed folder without reviving a book deleted in another window', async () => {
+    const deleted = { ...other, updatedAt: 3, deletedAt: 3 };
+    vi.mocked(safeLoadJSON).mockResolvedValue([novel, deleted]);
+    await saveLibraryBooks({} as FileSystem, [{ ...other, updatedAt: 1 }], {
+      forgetInPlace: new Map([[novel.hash, novel.filePath!]]),
+    });
+    expect(vi.mocked(safeSaveJSON).mock.calls.at(-1)?.[3]).toEqual([deleted]);
+  });
   it('drops only confirmed hash and path pairs from disk and never drops a changed source', async () => {
     const changed = book('b', '/Outside/root.pdf');
     vi.mocked(safeLoadJSON).mockResolvedValue([novel, changed, ...unrelated]);

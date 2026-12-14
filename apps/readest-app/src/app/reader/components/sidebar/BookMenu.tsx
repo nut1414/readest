@@ -18,15 +18,22 @@ import { saveViewSettings } from '@/helpers/settings';
 import { setProofreadRulesVisibility } from '@/app/reader/components/ProofreadRules';
 import { setAboutDialogVisible } from '@/components/AboutWindow';
 import useBooksManager from '../../hooks/useBooksManager';
+import { openBookDetails } from '../../utils/bookDetails';
 import MenuItem from '@/components/MenuItem';
 import Menu from '@/components/Menu';
 
 interface BookMenuProps {
   menuClassName?: string;
+  // Offered while the sidebar hides its book card on a short window (#8351).
+  showBookDetails?: boolean;
   setIsDropdownOpen?: (isOpen: boolean) => void;
 }
 
-const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen }) => {
+const BookMenu: React.FC<BookMenuProps> = ({
+  menuClassName,
+  showBookDetails,
+  setIsDropdownOpen,
+}) => {
   const _ = useTranslation();
   const { envConfig } = useEnv();
   const { settings } = useSettingsStore();
@@ -61,6 +68,10 @@ const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen })
   };
   const handleReloadPage = () => {
     window.location.reload();
+    setIsDropdownOpen?.(false);
+  };
+  const handleShowBookDetails = () => {
+    if (bookData?.book) openBookDetails(bookData.book);
     setIsDropdownOpen?.(false);
   };
   const showAboutReadest = () => {
@@ -169,6 +180,21 @@ const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen })
   };
   const pageboundLink = bookConfig?.pagebound;
   const pageboundEnabled = !!(settings.pagebound?.enabled && settings.pagebound.refreshToken);
+  const handlePushNeoDBProgress = () => {
+    eventDispatcher.dispatch('neodb-push-progress', { bookKey: sideBarBookKey });
+    setIsDropdownOpen?.(false);
+  };
+  const handlePushNeoDBNotes = () => {
+    eventDispatcher.dispatch('neodb-push-notes', { bookKey: sideBarBookKey });
+    setIsDropdownOpen?.(false);
+  };
+  const handleLinkNeoDBBook = () => {
+    eventDispatcher.dispatch('neodb-link-book', { bookKey: sideBarBookKey });
+    setIsDropdownOpen?.(false);
+  };
+  const neodbEnabled = !!(settings.neodb?.enabled && settings.neodb.accessToken);
+  const neodbLink =
+    bookConfig?.neodb?.server === settings.neodb?.server ? bookConfig?.neodb : undefined;
   const obsidianEnabled = !!(settings.obsidian?.enabled && settings.obsidian.folder);
   const bookOrbitProgressSync = settings.bookorbit.enabled && settings.bookorbit.syncProgress;
   const grimmoryProgressSync = settings.grimmory.enabled && settings.grimmory.syncProgress;
@@ -188,6 +214,12 @@ const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen })
       className={clsx('book-menu dropdown-content z-20 shadow-2xl', menuClassName)}
       onCancel={() => setIsDropdownOpen?.(false)}
     >
+      {showBookDetails && (
+        <>
+          <MenuItem label={_('Book Details')} onClick={handleShowBookDetails} />
+          <hr aria-hidden='true' className='border-base-200 my-1' />
+        </>
+      )}
       <MenuItem
         label={_('Parallel Read')}
         buttonClass={bookKeys.length > 1 ? 'lg:tooltip lg:tooltip-bottom' : ''}
@@ -232,6 +264,7 @@ const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen })
         settings.readwise.enabled ||
         settings.hardcover.enabled ||
         pageboundEnabled ||
+        neodbEnabled ||
         obsidianEnabled ||
         (settings.notion.enabled && settings.notion.accessToken && settings.notion.databaseId)) && (
         <hr aria-hidden='true' className='border-base-200 my-1' />
@@ -304,6 +337,20 @@ const BookMenu: React.FC<BookMenuProps> = ({ menuClassName, setIsDropdownOpen })
               description={pageboundLink?.title}
               noIcon
               onClick={handleLinkPageboundBook}
+            />
+          </ul>
+        </MenuItem>
+      )}
+      {neodbEnabled && (
+        <MenuItem label={_('NeoDB Sync')} detailsOpen={false} buttonClass='py-2'>
+          <ul className='flex flex-col ps-1'>
+            <MenuItem label={_('Push Progress')} noIcon onClick={handlePushNeoDBProgress} />
+            <MenuItem label={_('Push Notes')} noIcon onClick={handlePushNeoDBNotes} />
+            <MenuItem
+              label={_('Link Book')}
+              description={neodbLink?.title}
+              noIcon
+              onClick={handleLinkNeoDBBook}
             />
           </ul>
         </MenuItem>

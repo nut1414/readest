@@ -40,7 +40,13 @@ import {
 import type { Book } from '@/types/book';
 import { needsQueryRangeReads } from '@/utils/ua';
 import { getOSPlatform, isContentURI, isFileURI, isValidURL } from '@/utils/misc';
-import { getDirPath, getFilename, getPathFilename, getURLFilename } from '@/utils/path';
+import {
+  getDirPath,
+  getFileExtension,
+  getFilename,
+  getPathFilename,
+  getURLFilename,
+} from '@/utils/path';
 import { NativeFile, RemoteFile } from '@/utils/file';
 import {
   copyURIToPath,
@@ -82,6 +88,13 @@ declare global {
 }
 
 const OS_TYPE = osType();
+
+// Temp folder the iOS file picks are copied into (see `stagePickedFiles`).
+const PICKED_FILES_DIR = 'picked-files';
+// Removes the copies an earlier launch left there. Callers that ask for the
+// app service while it starts each run `init` on an instance of their own, so
+// it runs once per launch, and picks are copied only after it.
+let stalePicksRemoval: Promise<void> | undefined;
 
 const safeDecodePath = (input: string) => {
   try {
@@ -330,9 +343,13 @@ export const nativeFileSystem: FileSystem = {
         // Otherwise, for content:// URIs (e.g. from MediaStore, Drive, or third-party apps),
         // or file:// URIs is security scoped resource in iOS (e.g. from Files app),
         // we cannot access the file directly — so we copy it to a temporary cache location.
+        // Name the copy by UUID, not by the display name: an Anna's Archive
+        // name (~230 bytes) plus the UUID passed the 255-byte filename limit
+        // and the copy failed (#8349). The book keeps `fname`; the copy keeps
+        // the extension, which audiobook previews take their MIME type from.
         const prefix = await this.getPrefix('Cache');
-        const copyName = isIOSFileURI ? fname : decodeURIComponent(fname);
-        const dst = await join(prefix, `${crypto.randomUUID()}-${copyName}`);
+        const ext = getFileExtension(fname);
+        const dst = await join(prefix, `${crypto.randomUUID()}${ext ? `.${ext}` : ''}`);
         const res = await copyURIToPath({ uri: path, dst });
         if (!res.success) {
           console.error('Failed to open file:', res);
@@ -439,6 +456,9 @@ export const nativeFileSystem: FileSystem = {
       try {
         if (content instanceof NativeFile) {
           const src = content.getNativeLocation();
+          // A book picked from Android's Internal storage is opened in place
+          // as a content:// URI, which the Rust copy rejects (#8307).
+          if (isContentURI(src.path)) return await this.copyFile(src.path, 'None', path, base);
           const opts: { fromPathBaseDir?: number; toPathBaseDir?: number } = {};
           if (src.baseDir != null) opts.fromPathBaseDir = src.baseDir;
           if (baseDir) opts.toPathBaseDir = baseDir;
@@ -701,6 +721,9 @@ export class NativeAppService extends BaseAppService {
       }
     }
     if (this.isIOSApp) {
+      // No import from an earlier launch is still reading these. The launch
+      // doesn't wait for the removal; `stagePickedFiles` does.
+      stalePicksRemoval ??= this.fs.removeDir(PICKED_FILES_DIR, 'Temp', true).catch(() => {});
       this.isOnlineCatalogsAccessible = this.distChannel !== 'appstore';
       try {
         const res = await getStorefrontRegionCode();
@@ -896,11 +919,44 @@ export class NativeAppService extends BaseAppService {
       // See the note in selectDirectory above.
       await this.allowPathsInScopes(decoded, false);
     }
+    if (OS_TYPE !== 'ios' || files.length === 0) return files;
     // The iOS native copy decodes security-scoped file URLs itself. Returning
     // the scoped path here would decode literal percent escapes twice.
-    return OS_TYPE === 'ios'
-      ? files.map((file, i) => (isFileURI(file) ? file : decoded[i]!))
-      : files;
+    return this.stagePickedFiles(files.map((file, i) => (isFileURI(file) ? file : decoded[i]!)));
+  }
+
+  /**
+   * iOS hands the picks over as copies in the app's Inbox and deletes each one
+   * about a minute after copying it, so an import of a few hundred books failed
+   * on every book it hadn't opened by then (#6297). Copy them into a folder of
+   * the app's own while they are all still there (on APFS the copy is a clone).
+   * A pick that can't be copied is handed on as it was.
+   */
+  private async stagePickedFiles(uris: string[]): Promise<string[]> {
+    await stalePicksRemoval;
+    let dirPath: string;
+    try {
+      const dir = `${PICKED_FILES_DIR}/${crypto.randomUUID()}`;
+      await this.fs.createDir(dir, 'Temp', true);
+      dirPath = await join(await this.fs.getPrefix('Temp'), dir);
+    } catch (error) {
+      console.warn('Failed to create the folder for picked files:', error);
+      return uris;
+    }
+    const dirURI = `file://${dirPath.split('/').map(encodeURIComponent).join('/')}`;
+    return Promise.all(
+      uris.map(async (uri) => {
+        if (!isFileURI(uri)) return uri;
+        try {
+          const name = new URL(uri).pathname.split('/').pop()!;
+          await copyFile(uri, `${dirPath}/${decodeURIComponent(name)}`);
+          return `${dirURI}/${name}`;
+        } catch (error) {
+          console.warn('Failed to copy the picked file:', uri, error);
+          return uri;
+        }
+      }),
+    );
   }
 
   /**

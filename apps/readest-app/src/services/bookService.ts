@@ -30,7 +30,7 @@ import type { BookNav } from '@/services/nav';
 import { partialMD5, md5 } from '@/utils/md5';
 import { getBaseFilename, getFilename, stripDuplicateMarker } from '@/utils/path';
 import { BookDoc, DocumentLoader } from '@/libs/document';
-import { hasMediaOverlays } from '@/services/tts/mediaOverlay';
+import { hasEmbeddedNarration } from '@/services/tts/mediaOverlay';
 import { getAudiobookDirectory, isAudiobookFilePath } from '@/services/audiobook/storage';
 import { isAudiobook } from '@/utils/audiobook';
 import { tryNativeParseEpub } from '@/utils/tauriEpubBridge';
@@ -538,6 +538,11 @@ export interface ImportBookInternalOptions extends ImportBookOptions {
   osPlatform?: OsPlatform;
 }
 
+// Book files an import is writing right now. The folder-import pool runs
+// imports of identical bytes at once (#5601), and the second must not take
+// the first's copy, still partway, for a file an interrupted import left short.
+const bookFilesBeingWritten = new Set<string>();
+
 /**
  * Import a book file (path, remote URL, content URI or in-memory File) into
  * the library, deduplicating against existing entries.
@@ -842,7 +847,7 @@ export async function importBook(
       // Cached here because the library list never opens the book: it is a
       // property of the file, so it is re-derived on every (re)import rather
       // than synced as user data.
-      hasNarration: hasMediaOverlays(loadedBook) || undefined,
+      hasNarration: (await hasEmbeddedNarration(loadedBook)) || undefined,
       pageCount: getBookDocPageCount(loadedBook, format),
       metadata: loadedBook.metadata,
       createdAt: existingBook ? existingBook.createdAt : Date.now(),
@@ -918,6 +923,8 @@ export async function importBook(
       existingBook.metadataUpdatedAt = existingBook.updatedAt;
       existingBook.downloadedAt = Date.now();
     }
+    // The native parsers read no Media Overlays, so their imports can't tell.
+    if (existingBook && !nativeHash) existingBook.hasNarration = book.hasNarration;
 
     // Idempotent create (recursive): a plain createDir defaults to
     // non-recursive and throws if the dir already exists, and the check-then-
@@ -926,35 +933,52 @@ export async function importBook(
     // (Sentry READEST-H). create_dir_all is a no-op when the dir exists.
     await fs.createDir(getDir(book), 'Books', true);
     const bookFilename = getLocalBookFilename(book);
+    const canWriteBookFile = saveBook && !transient && !effectiveInPlace && !!fileobj;
+    const bookFileExists = canWriteBookFile && (await fs.exists(bookFilename, 'Books'));
+    // An import killed mid-copy leaves a short file here. Trusting it because
+    // it exists made the next import of the same book report success on a
+    // book that can't open (#8307).
+    const bookFileIsShort =
+      bookFileExists &&
+      !bookFilesBeingWritten.has(bookFilename) &&
+      (await fs.stats(bookFilename, 'Books')).size < fileobj!.size;
+    if (bookFileIsShort) {
+      // The short file may have been uploaded; upload the whole one again.
+      book.uploadedAt = null;
+      if (existingBook) existingBook.uploadedAt = null;
+    }
     const willWriteBookFile =
-      saveBook &&
-      !transient &&
-      !effectiveInPlace &&
-      !!fileobj &&
-      (!(await fs.exists(bookFilename, 'Books')) ||
+      canWriteBookFile &&
+      (!bookFileExists ||
+        bookFileIsShort ||
         (overwrite && file !== `${await fs.getPrefix('Books')}/${bookFilename}`));
     if (willWriteBookFile && fileobj) {
-      if (/(\.txt|\.docx|\.rtf)$/i.test(filename)) {
-        // The import converted fileobj in memory; the file at `path` still
-        // holds the original document, so write the EPUB bytes — never copy
-        // the source path into Books.
-        await fs.writeFile(bookFilename, 'Books', fileobj);
-      } else if (typeof file === 'string' && isContentURI(file)) {
-        // openFile has already materialized opaque providers into a seekable
-        // NativeFile. Reuse that path instead of streaming the provider URI a
-        // second time into Books.
-        await fs.writeFile(bookFilename, 'Books', fileobj);
-      } else if (typeof file === 'string' && !isValidURL(file)) {
-        try {
-          // try to copy the file directly first in case of large files to avoid memory issues
-          // on desktop when reading recursively from selected directory the direct copy will fail
-          // due to permission issues, then fallback to read and write files
-          await fs.copyFile(file, 'None', bookFilename, 'Books');
-        } catch {
-          await fs.writeFile(bookFilename, 'Books', await fileobj.arrayBuffer());
+      bookFilesBeingWritten.add(bookFilename);
+      try {
+        if (/(\.txt|\.docx|\.rtf)$/i.test(filename)) {
+          // The import converted fileobj in memory; the file at `path` still
+          // holds the original document, so write the EPUB bytes — never copy
+          // the source path into Books.
+          await fs.writeFile(bookFilename, 'Books', fileobj);
+        } else if (typeof file === 'string' && isContentURI(file)) {
+          // openFile has already materialized opaque providers into a seekable
+          // NativeFile. Reuse that path instead of streaming the provider URI a
+          // second time into Books.
+          await fs.writeFile(bookFilename, 'Books', fileobj);
+        } else if (typeof file === 'string' && !isValidURL(file)) {
+          try {
+            // try to copy the file directly first in case of large files to avoid memory issues
+            // on desktop when reading recursively from selected directory the direct copy will fail
+            // due to permission issues, then fallback to read and write files
+            await fs.copyFile(file, 'None', bookFilename, 'Books');
+          } catch {
+            await fs.writeFile(bookFilename, 'Books', await fileobj.arrayBuffer());
+          }
+        } else {
+          await fs.writeFile(bookFilename, 'Books', fileobj);
         }
-      } else {
-        await fs.writeFile(bookFilename, 'Books', fileobj);
+      } finally {
+        bookFilesBeingWritten.delete(bookFilename);
       }
     }
     // A metaHash match re-keys the book to the incoming file's hash directory

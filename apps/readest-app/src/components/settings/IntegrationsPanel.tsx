@@ -8,6 +8,7 @@ import {
   RiBookReadLine,
   RiBook3Line,
   RiBookmark3Line,
+  RiBookMarkedLine,
   RiFileList3Line,
   RiMarkdownLine,
   RiDiscordLine,
@@ -58,6 +59,7 @@ import ReadwiseForm from './integrations/ReadwiseForm';
 import HardcoverForm from './integrations/HardcoverForm';
 import MigakuForm from './integrations/MigakuForm';
 import PageboundForm from './integrations/PageboundForm';
+import NeoDBForm from './integrations/NeoDBForm';
 import NotionForm from './integrations/NotionForm';
 import ObsidianForm from './integrations/ObsidianForm';
 import SendToReadestForm from './integrations/SendToReadestForm';
@@ -103,6 +105,7 @@ type SubPage =
   | 'hardcover'
   | 'migaku'
   | 'pagebound'
+  | 'neodb'
   | 'notion'
   | 'obsidian'
   | 'opds'
@@ -248,6 +251,7 @@ const IntegrationsPanel: React.FC = () => {
       requestedSubPage === 'hardcover' ||
       requestedSubPage === 'migaku' ||
       requestedSubPage === 'pagebound' ||
+      requestedSubPage === 'neodb' ||
       requestedSubPage === 'notion' ||
       requestedSubPage === 'opds' ||
       requestedSubPage === 'audiobookshelf' ||
@@ -496,6 +500,12 @@ const IntegrationsPanel: React.FC = () => {
         <PageboundForm onBack={() => setSubPage(null)} />
       </div>
     );
+  if (subPage === 'neodb')
+    return (
+      <div className='my-4 w-full'>
+        <NeoDBForm onBack={() => setSubPage(null)} />
+      </div>
+    );
   if (subPage === 'notion')
     return (
       <div className='my-4 w-full'>
@@ -567,6 +577,10 @@ const IntegrationsPanel: React.FC = () => {
   const pageboundStatus =
     settings.pagebound?.enabled && settings.pagebound.refreshToken
       ? _('Connected')
+      : _('Not connected');
+  const neodbStatus =
+    settings.neodb?.enabled && settings.neodb.accessToken
+      ? _('Connected as {{user}}', { user: settings.neodb.username })
       : _('Not connected');
   const notionStatus =
     settings.notion?.enabled && settings.notion.accessToken && settings.notion.databaseId
@@ -763,6 +777,12 @@ const IntegrationsPanel: React.FC = () => {
                 onClick={() => setSubPage('pagebound')}
               />
             )}
+            <IntegrationRow
+              icon={RiBookMarkedLine}
+              title={_('NeoDB')}
+              status={neodbStatus}
+              onClick={() => setSubPage('neodb')}
+            />
             <IntegrationRow
               icon={RiFileList3Line}
               title={_('Notion')}
@@ -985,7 +1005,7 @@ const IntegrationRow: React.FC<IntegrationRowProps> = ({ icon: Icon, title, stat
       type='button'
       onClick={onClick}
       className={clsx(
-        'group flex w-full items-center gap-3 px-4 py-3 text-left',
+        'group flex w-full items-center gap-3 px-4 py-3 text-start',
         'transition-colors duration-150',
         'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset',
       )}
@@ -1049,7 +1069,7 @@ const CloudProviderRow: React.FC<CloudProviderRowProps> = ({
         type='button'
         onClick={onOpen}
         className={clsx(
-          'flex min-w-0 flex-1 items-center gap-3 text-left',
+          'flex min-w-0 flex-1 items-center gap-3 text-start',
           'focus-visible:ring-base-content/15 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset',
         )}
       >
@@ -1114,7 +1134,7 @@ const IntegrationToggleRow: React.FC<IntegrationToggleRowProps> = ({
   onChange,
 }) => {
   return (
-    <label className='flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-left'>
+    <label className='flex w-full cursor-pointer items-center gap-3 px-4 py-3 text-start'>
       <span
         className={clsx(
           'flex h-9 w-9 shrink-0 items-center justify-center rounded-full',
