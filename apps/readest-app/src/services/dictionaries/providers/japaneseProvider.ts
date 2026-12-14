@@ -1,10 +1,27 @@
-import { deinflectJapanese } from '@/plugins/yomitan/deinflect';
+import {
+  dictionaryForms,
+  wordClassesOf,
+  type WordClass,
+} from '@johnmorrisdotca/hikidashi/deinflect';
 import type { DictionaryProvider } from '../types';
 
 type Sense = [tags: string[], glosses: string[]];
 type Entry = [written: string, reading: string, senses: Sense[], common: number];
 type Shard = Record<string, Entry[]>;
 type Index = { starts: string[]; tags: Record<string, string> };
+
+// Keep the exact spelling first. Only relax emphatic hiragana on a miss,
+// without swallowing the long vowels in katakana words or changing names.
+function* forms(term: string, names: boolean): Generator<{ base: string; wordClass?: WordClass }> {
+  yield { base: term };
+  if (names || term.length > 256) return;
+  yield* dictionaryForms(term);
+  const plain = term.replace(/(\p{Script=Hiragana})[ー〜～]+(?=[いく]|$)/gu, '$1');
+  if (plain !== term) {
+    yield { base: plain };
+    yield* dictionaryForms(plain);
+  }
+}
 
 // The index holds the first key of each shard, in JavaScript string order.
 function shardFor(starts: string[], term: string) {
@@ -95,25 +112,29 @@ export function createJapaneseProvider(id: string, label: string): DictionaryPro
           throw error;
         });
         const { starts, tags } = await index;
-        const candidates = names ? [{ term, rules: [] }] : deinflectJapanese(term);
-        for (const candidate of candidates) {
+        for (const { base, wordClass } of forms(term, names)) {
           if (signal.aborted) return empty;
-          const number = shardFor(starts, candidate.term);
+          const number = shardFor(starts, base);
           if (number < 0) continue;
           const shard = await loadShard(number);
           if (signal.aborted) return empty;
-          if (!Object.hasOwn(shard, candidate.term)) continue;
-          const matches = shard[candidate.term]!.filter(
+          if (!Object.hasOwn(shard, base)) continue;
+          const matches = shard[base]!.filter(
             ([, , senses]) =>
-              !candidate.rules.length ||
-              senses.some(([labels]) =>
-                labels.some((t) => candidate.rules.some((rule) => t.startsWith(rule))),
-              ),
+              !wordClass ||
+              senses.some(([labels]) => wordClassesOf(base, labels).includes(wordClass)),
           );
           if (!matches.length) continue;
           matches.sort((a, b) => b[3] - a[3]);
           render(container, matches, tags, names);
-          return { ok: true, headword: candidate.term, sourceLabel: label };
+          if (term !== base) {
+            const form = container.ownerDocument.createElement('div');
+            form.className = 'mb-1 text-sm opacity-75';
+            form.lang = 'ja';
+            form.textContent = term + ' → ' + base;
+            container.prepend(form);
+          }
+          return { ok: true, headword: base, sourceLabel: label };
         }
         return empty;
       } catch {

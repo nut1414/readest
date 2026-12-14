@@ -110,6 +110,14 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
             checked={migaku.showMarks}
             onChange={() => save({ showMarks: !migaku.showMarks })}
           />
+          <SettingsSwitchRow
+            label={_('Word shortcuts')}
+            description={_(
+              'In the dictionary, press K for Known, L for Learning, U for Unknown, I for Ignored or T to toggle tracking.',
+            )}
+            checked={!!migaku.wordShortcuts}
+            onChange={() => save({ wordShortcuts: !migaku.wordShortcuts })}
+          />
         </BoxedList>
         {migaku.showMarks && (
           <div className='space-y-1.5'>
@@ -130,6 +138,13 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
                 checked={migaku.showLearning !== false}
                 onChange={() => save({ showLearning: migaku.showLearning === false })}
               />
+              {migaku.showLearning !== false && (
+                <SettingsSwitchRow
+                  label={_('Learning checkmarks')}
+                  checked={migaku.learningCheck !== false}
+                  onChange={() => save({ learningCheck: migaku.learningCheck === false })}
+                />
+              )}
               <SettingsRow label={_('Tracking paw')}>
                 <SettingsSelect
                   ariaLabel={_('Tracking paw')}
@@ -166,6 +181,14 @@ const MigakuForm: React.FC<MigakuFormProps> = ({ onBack }) => {
                   />
                 </SettingsRow>
               )}
+              <SettingsSwitchRow
+                label={_('Tap marked words')}
+                description={_(
+                  'Tap a marked word to open its dictionary entry. Tap unmarked text or the margin to turn pages.',
+                )}
+                checked={!!migaku.tapLookup}
+                onChange={() => save({ tapLookup: !migaku.tapLookup })}
+              />
               <SettingsSwitchRow
                 label={_('Analyze ahead')}
                 description={_('Include upcoming paragraphs for faster page turns.')}

@@ -226,6 +226,9 @@ export interface MigakuSettings {
   markStyle: 'underline' | 'highlight';
   showUnknown?: boolean;
   showLearning?: boolean;
+  learningCheck?: boolean;
+  tapLookup?: boolean;
+  wordShortcuts?: boolean;
   trackedOnly?: boolean;
   pawSize?: 'off' | 'compact' | 'normal' | 'large';
   lineWeight?: 'thin' | 'normal' | 'bold';

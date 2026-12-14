@@ -160,6 +160,21 @@ describe('book text', () => {
 describe('updateWord', () => {
   afterEach(() => vi.mocked(tauriFetch).mockReset());
 
+  it('rejects a successful response for the wrong reading or change', async () => {
+    const word: MigakuWord = {
+      language: 'ja',
+      term: '生',
+      secondary: 'なま',
+      partOfSpeech: 'n',
+      status: 'KNOWN',
+      tracked: false,
+    };
+    const settings = { ...DEFAULT_MIGAKU_SETTINGS, url: 'http://proxy.test', token: 'test' };
+    for (const response of [{ ...word, secondary: 'せい', tracked: true }, word]) {
+      vi.mocked(tauriFetch).mockResolvedValueOnce(Response.json({ word: response }));
+      await expect(updateWord(settings, word, { tracked: true })).rejects.toThrow('verify');
+    }
+  });
   it('retries while the proxy is busy', async () => {
     const word: MigakuWord = {
       language: 'ja',

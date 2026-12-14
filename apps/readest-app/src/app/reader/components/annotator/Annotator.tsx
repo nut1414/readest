@@ -360,10 +360,10 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
   // path consumes the selection as it opens (see handleQuickAction). Dismissing
   // the lookup hands the selection back (#6213).
   const instantLookupDeselectedRef = useRef(false);
-  // Set when a Word Lens gloss tap synthesizes a selection so the
+  // Set when a Word Lens or Migaku tap synthesizes a selection so the
   // selection-change effect opens the dictionary popup instead of the
   // annotation toolbar. Cleared as soon as it's consumed.
-  const pendingWordLensDictRef = useRef(false);
+  const pendingTapDictionaryRef = useRef(false);
   // Set by a tap on a name the X-Ray underlines (#8015).
   const pendingXRayNameRef = useRef(false);
 
@@ -851,7 +851,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       if (detail.quickAction && quickAction !== 'tts') {
         isTextSelected.current = true;
       }
-      if (detail.wordLens) pendingWordLensDictRef.current = true;
+      if (detail.wordLens) pendingTapDictionaryRef.current = true;
       if (detail.xray) pendingXRayNameRef.current = true;
       setSelection({
         key: bookKey,
@@ -1216,7 +1216,7 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       const range = glossWordRange(element);
       if (!range) return;
       const text = range.toString().trim() || word;
-      pendingWordLensDictRef.current = true;
+      pendingTapDictionaryRef.current = true;
       setSelection({
         key: bookKey,
         text,
@@ -1231,8 +1231,14 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // a selection of the name as a gloss tap makes one. A tap on a highlight
     // or note opens that instead (#8241): foliate showed it for the same tap,
     // from the overlay drawn there.
-    const handleXRayName = (event: CustomEvent) => {
-      const tap = event.detail as { bookKey: string; range: Range; x: number; y: number };
+    const handleMarkedWord = (event: CustomEvent) => {
+      const tap = event.detail as {
+        bookKey: string;
+        range: Range;
+        x: number;
+        y: number;
+        word?: string;
+      };
       const { range } = tap;
       if (tap.bookKey !== bookKey) return;
       const view = getView(bookKey);
@@ -1246,20 +1252,24 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       const [overlay] = overlayer?.hitTest(tap) ?? [];
       const { booknotes = [] } = getConfig(bookKey) ?? {};
       if (overlay && resolveAnnotationClick(overlay, booknotes)) return;
-      pendingXRayNameRef.current = true;
+      if (tap.word) pendingTapDictionaryRef.current = true;
+      else pendingXRayNameRef.current = true;
       setSelection({
         key: bookKey,
-        text: range.toString(),
+        // Migaku supplies the base text without the intervening ruby readings.
+        text: tap.word ?? range.toString(),
         range,
         index,
         cfi: view?.getCFI(index, range),
         page: index + 1,
       });
     };
-    eventDispatcher.on('xray-name', handleXRayName);
+    eventDispatcher.on('xray-name', handleMarkedWord);
+    eventDispatcher.on('migaku-dictionary', handleMarkedWord);
     return () => {
       eventDispatcher.off('wordlens-dictionary', handleWordLensDictionary);
-      eventDispatcher.off('xray-name', handleXRayName);
+      eventDispatcher.off('xray-name', handleMarkedWord);
+      eventDispatcher.off('migaku-dictionary', handleMarkedWord);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookKey]);
@@ -1550,11 +1560,11 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
     // creates the record when none exists at the CFI yet).
     setHighlightOptionsVisible(highlightOptionsAvailable);
     if (selection && selection.text.trim().length > 0) {
-      // Read-and-reset the Word Lens dictionary flag up front so it can never
+      // Read and reset the tap dictionary flag up front so it can never
       // stick to a later selection if an early return below fires (e.g. a gloss
       // tap whose synthesized range yields an off-frame/zero position).
-      const wantWordLensDict = pendingWordLensDictRef.current;
-      pendingWordLensDictRef.current = false;
+      const wantTapDictionary = pendingTapDictionaryRef.current;
+      pendingTapDictionaryRef.current = false;
       const wantXRayName = pendingXRayNameRef.current;
       pendingXRayNameRef.current = false;
       const gridFrame = document.querySelector(`#gridcell-${bookKey}`);
@@ -1614,8 +1624,8 @@ const Annotator: React.FC<{ bookKey: string; contentInsets: Insets; gridInsets?:
       if (showDictionaryPopup || showDeepLPopup || showProofreadPopup) return;
 
       const { enableAnnotationQuickActions, annotationQuickAction } = viewSettings;
-      if (wantWordLensDict) {
-        // Route through handleDictionary so a Word Lens gloss tap honours the
+      if (wantTapDictionary) {
+        // Route through handleDictionary so a word tap honours the
         // dictionary settings (system dictionary vs the in-app popup) — same
         // as the selection-toolbar and instant-quick-action dictionary paths.
         // Shown in the Notebook, the tap needs nothing more from the word.

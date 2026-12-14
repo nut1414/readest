@@ -351,3 +351,61 @@ it('does not send text for analysis when every visible marker is off', async () 
     vi.restoreAllMocks();
   }
 });
+
+it.each([
+  'horizontal-tb',
+  'vertical-rl',
+])('marks Learning once, prioritizes the paw, and taps only base text in %s', async (writingMode) => {
+  useSettingsStore.setState({
+    settings: { ...settings, migaku: { ...settings.migaku!, tapLookup: true } },
+  });
+  vi.spyOn(window, 'fetch').mockImplementation(
+    async (_url, init) =>
+      new Response(
+        analyze(String(init?.body), [
+          ['漢字', 1],
+          ['読む', 9],
+        ]),
+      ),
+  );
+  const { doc, iframe } = await openSection();
+  doc.body.style.cssText = 'font:24px/2 serif;writing-mode:' + writingMode;
+  const overlay = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const visible = doc.createRange();
+  visible.selectNodeContents(doc.body);
+  const marks = new MigakuMarks(
+    () => visible,
+    () => false,
+    throwError,
+    () => overlay,
+  );
+  try {
+    marks.refresh();
+    await vi.waitFor(() => expect(overlay.querySelectorAll('[data-migaku-paw]')).toHaveLength(1));
+    expect(overlay.querySelectorAll('[data-migaku-check]')).toHaveLength(1);
+    const { migakuWordAt } = await import('@/plugins/migaku/taps');
+    const at = (selector: string) => {
+      const rect = doc.querySelector(selector)!.getBoundingClientRect();
+      return migakuWordAt(doc, rect.x + rect.width * 0.45, rect.y + rect.height / 2);
+    };
+    expect(at('rb')?.word).toBe('漢字');
+    expect(at('rb:last-of-type')?.word).toBe('漢字');
+    expect(at('rt')).toBeNull();
+    expect(migakuWordAt(doc, 2, 2)).toBeNull();
+    const hit = at('em')!;
+    expect(hit.range.toString()).toBe('読む');
+    useSettingsStore.setState({
+      settings: {
+        ...settings,
+        migaku: { ...settings.migaku!, tapLookup: false, learningCheck: false },
+      },
+    });
+    marks.refresh();
+    expect(at('rb')).toBeNull();
+    expect(overlay.querySelectorAll('[data-migaku-check]')).toHaveLength(0);
+    expect(overlay.querySelectorAll('[data-migaku-paw]')).toHaveLength(1);
+  } finally {
+    marks.dispose();
+    iframe.remove();
+  }
+});

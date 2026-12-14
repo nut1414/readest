@@ -2,6 +2,7 @@ import { DOUBLE_CLICK_INTERVAL_THRESHOLD_MS, LONG_HOLD_THRESHOLD } from '@/servi
 import { eventDispatcher } from '@/utils/event';
 import type { ImageViewerGesture, ViewSettings } from '@/types/book';
 import { findGlossWord } from '@/app/reader/utils/wordlensRuby';
+import { migakuWordAt } from '@/plugins/migaku/taps';
 import { xrayNameAt } from '@/app/reader/utils/xrayNames';
 import { TURN_GESTURE_LEFT_INSET_ATTRIBUTE } from './brightnessGesture';
 import { getReadingSurfaceModal, hasReaderModal } from './readerOverlay';
@@ -815,6 +816,20 @@ export const handleClick = (
     }
 
     if (dismissedSelection) return;
+    if (
+      element &&
+      !media &&
+      event.button === 0 &&
+      !element.closest('rt, [contenteditable]') &&
+      element.ownerDocument.getSelection()?.isCollapsed !== false
+    ) {
+      const { clientX: x, clientY: y } = event;
+      const hit = migakuWordAt(element.ownerDocument, x, y);
+      if (hit) {
+        eventDispatcher.dispatch('migaku-dictionary', { bookKey, ...hit, x, y });
+        return;
+      }
+    }
     window.postMessage(
       {
         type: 'iframe-single-click',

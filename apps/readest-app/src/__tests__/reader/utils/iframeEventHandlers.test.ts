@@ -765,6 +765,7 @@ describe('a tap on a name the X-Ray underlines', () => {
 
   afterEach(() => {
     vi.doUnmock('@/app/reader/utils/xrayNames');
+    vi.doUnmock('@/plugins/migaku/taps');
     vi.useRealTimers();
     vi.restoreAllMocks();
   });
@@ -782,6 +783,22 @@ describe('a tap on a name the X-Ray underlines', () => {
     vi.advanceTimersByTime(260);
     return dispatch;
   };
+
+  test('uses the exact Migaku word for a clean tap without also turning the page', async () => {
+    const range = document.createRange();
+    vi.doMock('@/plugins/migaku/taps', () => ({
+      migakuWordAt: () => ({ range, word: '読んでいました' }),
+    }));
+    const dispatch = await tapWith(null);
+    expect(dispatch).toHaveBeenCalledWith('migaku-dictionary', {
+      bookKey: 'book-1',
+      word: '読んでいました',
+      range,
+      x: 100,
+      y: 100,
+    });
+    expect(postedTypes(postSpy)).not.toContain('iframe-single-click');
+  });
 
   test('opens its X-Ray instead of turning the page', async () => {
     const name = document.createRange();

@@ -10,6 +10,7 @@ import {
   type Span,
 } from './protocol';
 import { createMarkers, ink, type MarkName } from './marker';
+import { registerMigakuWords } from './taps';
 import { chunksOf, collectSegments, rangesFor, type SegmentChunk } from './text';
 
 /**
@@ -212,6 +213,7 @@ export class MigakuMarks {
       const observer = new MutationObserver(() => {
         const current = this.docs.get(doc);
         if (current) current.chunks = null;
+        registerMigakuWords(doc, []);
       });
       observer.observe(doc.body, { childList: true, subtree: true, characterData: true });
       state = { chunks: null, observer, paintChunks: [] };
@@ -287,6 +289,7 @@ export class MigakuMarks {
     const underline = !registry || !win?.Highlight || eink || settings.markStyle !== 'highlight';
     const markers = overlay && createMarkers(doc, this.dark, eink, underline, settings);
     const groups = new Map<string, Range[]>(HIGHLIGHTS.map((name) => [name, []]));
+    const words: Range[][] = [];
     for (const chunk of state.paintChunks) {
       const entry = this.cache.get(chunk.text);
       if (!entry) continue;
@@ -295,10 +298,13 @@ export class MigakuMarks {
       const lineHeight = parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.2;
       for (const mark of markedRanges(chunk.text, entry.spans, settings)) {
         const ranges = rangesFor(chunk.segment, chunk.start + mark.start, chunk.start + mark.end);
+        if (settings.tapLookup && (overlay || (mark.name && registry && win?.Highlight)))
+          words.push(ranges);
         markers?.add(ranges, mark.name, mark.tracked, vertical, lineHeight);
         if (mark.name && (!overlay || !underline)) groups.get(mark.name)!.push(...ranges);
       }
     }
+    registerMigakuWords(doc, words);
     state.markers?.remove();
     if (markers && overlay) {
       state.markers = markers.finish();
@@ -317,6 +323,7 @@ export class MigakuMarks {
 
   private clear() {
     for (const doc of this.painted) {
+      registerMigakuWords(doc, []);
       this.docs.get(doc)?.markers?.remove();
       const registry = (doc.defaultView as HighlightWindow | null)?.CSS?.highlights;
       HIGHLIGHTS.forEach((name) => registry?.delete(name));

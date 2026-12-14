@@ -19,7 +19,7 @@ CORS headers and plain `http://` works on iOS. The web build would need CORS.
 | Mark | Meaning |
 | --- | --- |
 | Rose underline | Unknown |
-| Orange underline | Learning, including tracked learning words |
+| Orange underline | Learning, with a small check unless the tracking paw is shown |
 | Lavender underline | Tracked unknown |
 | Purple paw | Tracked, independent of learning status |
 | No underline | Known, ignored or unresolved |
@@ -33,19 +33,31 @@ sit on the left, clear of furigana.
 In **Page marks**, turn unknown and learning bars on or off independently.
 **Tracked words only** filters both bars and highlights. **Tracking paw** can be
 off, small, default or large. To see only paws, turn off both kinds of bars.
-**Underline weight** adjusts the stroke. Turn **Analyze ahead** off to send
+**Learning checkmarks** hides or shows the small check independently of the
+orange bar. **Underline weight** adjusts the stroke. Turn **Analyze ahead** off to send
 only paragraphs intersecting the current page. With both bars and the paw off,
 the reader skips automatic page analysis.
 
-Select a word to open the dictionary. The **Migaku** row at the top shows its
-status; tap **Unknown**, **Learning**, **Known**, **Ignored** or **Track** to
-change it. When Migaku has several readings, pick one from the list first.
+To open definitions with one tap, enable **Tap marked words** in **Page marks**.
+Tap the base text of a marked word. Migaku supplies the exact word boundaries,
+including across ruby bases. Unmarked text and margins keep their usual tap
+actions. You can still select text manually.
+
+The **Migaku** row in the dictionary shows the resolved word and reading.
+Choose a reading first if Migaku returns several matches. Tap **Unknown**,
+**Learning**, **Known**, **Ignored**, **Track** or **Untrack** to change progress.
+
+**Word shortcuts** is off by default. When enabled, use **K** for Known, **L**
+for Learning, **U** for Unknown, **I** for Ignored and **T** to toggle tracking
+while the dictionary is open. Shortcuts leave form controls alone.
 
 ## Offline Japanese dictionaries
 
 The Android and iOS sideload builds include JMdict for Japanese words with
 English definitions and JMnedict for proper names. Select a spelling or kana
-reading in a book. JMdict also checks common conjugations. Both work from the
+reading in a book. JMdict uses Hikidashi for conjugations and shows the
+original expression alongside its dictionary form, for example 読んでいました → 読む.
+It also retries stretched hiragana such as すっごーい. Both work from the
 first launch without a Migaku account, download or import.
 
 In **Manage Dictionaries**, drag the sources to change their order or switch

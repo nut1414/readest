@@ -76,6 +76,24 @@ describe('bundled Japanese dictionaries', () => {
     await lookup('JMdict', '読む');
     expect(fetch).toHaveBeenCalledTimes(2);
   });
+  it('shows the original expression and dictionary form, preserving lexical long vowels', async () => {
+    vi.spyOn(window, 'fetch').mockImplementation(async (url) =>
+      Response.json(
+        url === '/japanese/jmdict/index.json'
+          ? { starts: ['あ'], tags: {} }
+          : {
+              読む: [['読む', 'よむ', [[['v5m'], ['to read']]], 1]],
+              すっごい: [['', 'すっごい', [[['adj-i'], ['amazing']]], 0]],
+              コヒ: [['', 'コヒ', [[['n'], ['wrong']]], 0]],
+            },
+      ),
+    );
+    const result = await lookup('JMdict', '読んでいました');
+    expect(result.outcome).toMatchObject({ ok: true, headword: '読む' });
+    expect(result.container.textContent).toContain('読んでいました → 読む');
+    expect((await lookup('JMdict', 'すっごーい')).container.textContent).toContain('amazing');
+    expect((await lookup('JMdict', 'コーヒー')).outcome.ok).toBe(false);
+  });
   it('uses name types, rejects stale lookups, and skips unrelated Latin text', async () => {
     const fetch = vi
       .spyOn(window, 'fetch')

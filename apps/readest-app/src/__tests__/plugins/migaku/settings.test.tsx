@@ -27,6 +27,9 @@ it('saves mark controls immediately without changing the gateway or the saved re
   fireEvent.change(screen.getByLabelText('Tracking paw'), { target: { value: 'compact' } });
   fireEvent.change(screen.getByLabelText('Underline weight'), { target: { value: 'thin' } });
   for (const label of [
+    'Tap marked words',
+    'Word shortcuts',
+    'Learning checkmarks',
     'Tracked words only',
     'Mark unknown words',
     'Analyze ahead',
@@ -43,6 +46,9 @@ it('saves mark controls immediately without changing the gateway or the saved re
         pawSize: 'compact',
         lineWeight: 'thin',
         trackedOnly: true,
+        tapLookup: true,
+        wordShortcuts: true,
+        learningCheck: false,
         showUnknown: false,
         preload: false,
         markStyle: 'highlight',

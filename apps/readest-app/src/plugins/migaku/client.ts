@@ -29,6 +29,9 @@ export const DEFAULT_MIGAKU_SETTINGS: MigakuSettings = {
   markStyle: 'underline',
   showUnknown: true,
   showLearning: true,
+  learningCheck: true,
+  tapLookup: false,
+  wordShortcuts: false,
   trackedOnly: false,
   pawSize: 'normal',
   lineWeight: 'normal',
@@ -146,7 +149,14 @@ export const resolveWord = async (
     'text/plain; charset=utf-8',
   );
   const words = (JSON.parse(body) as { words?: unknown }).words;
-  return Array.isArray(words) ? words.filter(isMigakuWord) : [];
+  if (
+    !Array.isArray(words) ||
+    !words.every(isMigakuWord) ||
+    words.some((w) => w.language !== settings.language || !w.term.trim())
+  ) {
+    throw new MigakuError('Invalid Migaku word response');
+  }
+  return words;
 };
 
 export const updateWord = async (
@@ -163,7 +173,16 @@ export const updateWord = async (
     'application/json',
   );
   const saved = (JSON.parse(body) as { word?: unknown }).word;
-  if (!isMigakuWord(saved)) throw new MigakuError('Could not verify the updated Migaku status');
+  if (
+    !isMigakuWord(saved) ||
+    saved.language !== language ||
+    saved.term !== term ||
+    saved.secondary !== secondary ||
+    saved.partOfSpeech !== partOfSpeech ||
+    ('status' in change ? saved.status !== change.status : saved.tracked !== change.tracked)
+  ) {
+    throw new MigakuError('Could not verify the updated Migaku status');
+  }
   return saved;
 };
 

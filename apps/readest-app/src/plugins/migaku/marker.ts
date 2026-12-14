@@ -57,7 +57,7 @@ export function createMarkers(
   dark: boolean,
   eink: boolean,
   underline: boolean,
-  settings: Pick<MigakuSettings, 'pawSize' | 'lineWeight'> = {},
+  settings: Pick<MigakuSettings, 'pawSize' | 'lineWeight' | 'learningCheck'> = {},
 ) {
   const group = svg('g');
   group.setAttribute('aria-hidden', 'true');
@@ -81,7 +81,8 @@ export function createMarkers(
     vertical: boolean,
     lineHeight: number,
   ) {
-    if (!underline && !tracked) return;
+    const check = !tracked && name === 'migaku-learning' && settings.learningCheck !== false;
+    if (!underline && !tracked && !check) return;
     const lines = wordLines(ranges, vertical);
     if (!lines.length) return;
     const longest = lines.reduce((a, b) => (a.end - a.start >= b.end - b.start ? a : b));
@@ -93,21 +94,30 @@ export function createMarkers(
       // The next line can use its entire half of the leading for furigana.
       const gap = Math.max(0, (lineHeight - size) / 2);
       const across = edge + direction * Math.min(1.25, gap / 2);
-      const paw =
-        tracked && line === longest
-          ? pawScale * Math.min(9, size * 0.42, end - start, Math.max(5, gap + 3))
+      const iconSize =
+        (tracked || check) && line === longest
+          ? (tracked ? pawScale : 8 / 9) *
+            Math.min(9, size * 0.42, end - start, Math.max(5, gap + 3))
           : 0;
-      // Fit the paw into a break in the line so it needs no extra line height.
-      if (paw) {
+      // Fit the icon into a break in the line so it needs no extra line height.
+      if (iconSize) {
         const icon = svg('path');
         // Tight leading leaves little room before the next line's ruby.
-        const offset = edge + direction * Math.max(-0.5, Math.min(2.4, gap - paw * 0.45));
-        const x = (vertical ? offset : center) - paw / 2;
-        const y = (vertical ? center : offset) - paw / 2;
-        icon.setAttribute('data-migaku-paw', '');
-        icon.setAttribute('d', PAW);
-        icon.setAttribute('fill', eink ? mono : pawColor(dark));
-        icon.setAttribute('transform', `translate(${x} ${y}) scale(${paw / 24})`);
+        const offset = edge + direction * Math.max(-0.5, Math.min(2.4, gap - iconSize * 0.45));
+        const x = (vertical ? offset : center) - iconSize / 2;
+        const y = (vertical ? center : offset) - iconSize / 2;
+        if (check) {
+          icon.setAttribute('data-migaku-check', '');
+          icon.setAttribute('d', 'M3 12l6 6L21 5');
+          icon.setAttribute('stroke', eink ? mono : '#ff9345');
+          icon.setAttribute('stroke-width', '4');
+          icon.setAttribute('stroke-linejoin', 'round');
+        } else {
+          icon.setAttribute('data-migaku-paw', '');
+          icon.setAttribute('d', PAW);
+          icon.setAttribute('fill', eink ? mono : pawColor(dark));
+        }
+        icon.setAttribute('transform', `translate(${x} ${y}) scale(${iconSize / 24})`);
         group.append(icon);
       }
       if (!name || !underline) continue;
@@ -117,9 +127,9 @@ export function createMarkers(
         if (to <= from) return;
         strokes.push(vertical ? `M${across} ${from}V${to}` : `M${from} ${across}H${to}`);
       };
-      if (paw) {
-        stroke(start + inset, center - paw / 2 - 1);
-        stroke(center + paw / 2 + 1, end - inset);
+      if (iconSize) {
+        stroke(start + inset, center - iconSize / 2 - 1);
+        stroke(center + iconSize / 2 + 1, end - inset);
       } else stroke(start + inset, end - inset);
     }
   }

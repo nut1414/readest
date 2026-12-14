@@ -709,7 +709,7 @@ describe('the X-Ray tool', () => {
 describe('a tap on a name the X-Ray underlines (#8015)', () => {
   // `overlay`: what foliate's overlayer draws under the tap. Foliate reports
   // it at the tap, and the X-Ray name comes after the double-click delay.
-  const tapName = async (name: string, overlay?: string) => {
+  const tapName = async (name: string, overlay?: string, word?: string) => {
     if (!document.querySelector('#gridcell-book-1')) {
       const gridCell = document.createElement('div');
       gridCell.id = 'gridcell-book-1';
@@ -738,9 +738,22 @@ describe('a tap on a name the X-Ray underlines (#8015)', () => {
       });
     }
     await act(async () => {
-      await eventDispatcher.dispatch('xray-name', { bookKey: 'book-1', range, x: 40, y: 60 });
+      await eventDispatcher.dispatch(word ? 'migaku-dictionary' : 'xray-name', {
+        bookKey: 'book-1',
+        range,
+        word,
+        x: 40,
+        y: 60,
+      });
     });
   };
+
+  test('opens a marked Migaku expression without including ruby readings in the lookup', async () => {
+    render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
+    await tapName('漢かん字', undefined, '漢字');
+    expect(screen.queryByTestId('dictionary-surface')?.dataset['word']).toBe('漢字');
+    expect(screen.queryByTestId('annotation-toolbar')).toBeNull();
+  });
 
   test('opens the X-Ray of the name alone', async () => {
     render(<Annotator bookKey='book-1' contentInsets={{ top: 0, right: 0, bottom: 0, left: 0 }} />);
