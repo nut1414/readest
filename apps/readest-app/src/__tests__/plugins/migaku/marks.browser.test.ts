@@ -41,6 +41,18 @@ const settings = {
   },
 } as SystemSettings;
 
+// The browser runner can fetch its own resources while a section is opening.
+// Only the test proxy should consume mock responses or count as an analysis.
+const mockProxy = () => {
+  const fetch = window.fetch.bind(window);
+  const proxy = vi.fn<(url: RequestInfo | URL, init?: RequestInit) => Promise<Response>>();
+  vi.spyOn(window, 'fetch').mockImplementation((input, init) => {
+    const url = input instanceof Request ? input.url : String(input);
+    return url.startsWith('http://proxy.test/') ? proxy(input, init) : fetch(input, init);
+  });
+  return proxy;
+};
+
 const throwError = (message: string) => {
   throw new Error(message);
 };
@@ -69,7 +81,7 @@ describe('MigakuMarks', () => {
   it('highlights unknown and learning words on the page, without furigana', async () => {
     useSettingsStore.setState({ settings });
     const bodies: string[] = [];
-    vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+    mockProxy().mockImplementation(async (_url, init) => {
       const body = String(init?.body);
       bodies.push(body);
       return new Response(analyze(body), { status: 200 });
@@ -105,7 +117,7 @@ describe('MigakuMarks', () => {
 
   it('leaves the live page alone, so selections and foliate ranges survive', async () => {
     useSettingsStore.setState({ settings });
-    vi.spyOn(window, 'fetch').mockImplementation(
+    mockProxy().mockImplementation(
       async (_url, init) => new Response(analyze(String(init?.body)), { status: 200 }),
     );
     const { doc } = await openSection(SECTION);
@@ -132,7 +144,7 @@ describe('MigakuMarks', () => {
   it('drops an answer that arrives after a status change', async () => {
     useSettingsStore.setState({ settings });
     let answerFirst: (() => void) | undefined;
-    vi.spyOn(window, 'fetch')
+    const proxy = mockProxy()
       .mockImplementationOnce(
         (_url, init) =>
           new Promise((resolve) => {
@@ -159,7 +171,7 @@ describe('MigakuMarks', () => {
 
     const registry = (doc.defaultView as unknown as { CSS: { highlights: HighlightRegistry } }).CSS
       .highlights;
-    await vi.waitFor(() => expect(window.fetch).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(proxy).toHaveBeenCalledTimes(2));
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(registry.get('migaku-unknown')?.size ?? 0).toBe(0);
     marks.dispose();
@@ -177,7 +189,7 @@ describe('Migaku reader overlay', () => {
     'vertical-rl',
   ])('separates words and centers one paw across ruby in %s', async (writingMode) => {
     useSettingsStore.setState({ settings });
-    vi.spyOn(window, 'fetch').mockImplementation(
+    mockProxy().mockImplementation(
       async (_url, init) =>
         new Response(
           analyze(String(init?.body), [
@@ -243,9 +255,7 @@ describe('Migaku reader overlay', () => {
     useSettingsStore.setState({
       settings: { ...settings, migaku: { ...settings.migaku!, markStyle: 'highlight' } },
     });
-    vi.spyOn(window, 'fetch').mockResolvedValue(
-      new Response(analyze('東京大学', [['東京大学', 9]])),
-    );
+    mockProxy().mockResolvedValue(new Response(analyze('東京大学', [['東京大学', 9]])));
     const { doc } = await openSection(
       '<!doctype html><body><p style="width:2em;font:18px/1.35 serif">東京大学</p></body>',
     );
@@ -292,7 +302,7 @@ it('uses the selected stroke and paw size and skips lookahead when disabled', as
     },
   });
   const bodies: string[] = [];
-  vi.spyOn(window, 'fetch').mockImplementation(async (_url, init) => {
+  mockProxy().mockImplementation(async (_url, init) => {
     const body = String(init?.body);
     bodies.push(body);
     return new Response(analyze(body), { status: 200 });
@@ -332,7 +342,7 @@ it('does not send text for analysis when every visible marker is off', async () 
       migaku: { ...settings.migaku!, showUnknown: false, showLearning: false, pawSize: 'off' },
     },
   });
-  const fetch = vi.spyOn(window, 'fetch').mockResolvedValue(new Response(analyze('')));
+  const fetch = mockProxy().mockResolvedValue(new Response(analyze('')));
   const { doc, iframe } = await openSection();
   const visible = doc.createRange();
   visible.selectNodeContents(doc.body);
@@ -359,7 +369,7 @@ it.each([
   useSettingsStore.setState({
     settings: { ...settings, migaku: { ...settings.migaku!, tapLookup: true } },
   });
-  vi.spyOn(window, 'fetch').mockImplementation(
+  mockProxy().mockImplementation(
     async (_url, init) =>
       new Response(
         analyze(String(init?.body), [
